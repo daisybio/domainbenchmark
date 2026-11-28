@@ -137,21 +137,7 @@ def test_rf_predict_proba_checks_classes():
         RandomForestTrainer()._predict_proba(_Fake([1, 0]), np.zeros((1, 1), np.float32))
 
 
-# S-11: protdcal marks its layout in the file; name list is only a fallback.
-def test_protdcal_writes_layout_attr(tmp_path):
-    from features import protdcal
-    conn = sqlite3.connect(":memory:")
-    conn.execute("CREATE TABLE ddi_split_membership (x)")
-    orig = protdcal.pd.read_sql
-    protdcal.pd.read_sql = lambda *a, **k: pd.DataFrame(columns=range(8))
-    try:
-        with h5py.File(tmp_path / "p.h5", "w") as h:
-            protdcal.extract_features(conn, h, 0)
-            assert h.attrs["layout"] == "interaction"
-    finally:
-        protdcal.pd.read_sql = orig
-
-
+# S-11: interaction encoders mark their layout in the file.
 def _write_interaction_split(root: Path, name: str, attr: bool):
     _write_split(root, [(P[0], P[1], 1)])
     with h5py.File(root / f"features/{name}.h5", "w") as h:
@@ -166,14 +152,6 @@ def test_loader_uses_layout_attr_for_any_name(tmp_path):
     ml.clear_load_cache()
     x, _ = ml.load_embedding_data(tmp_path / "features", ["anything"], tmp_path / "DDI", "test")
     assert x.shape == (2, 2)
-
-
-def test_loader_name_fallback_warns(tmp_path, capsys):
-    _write_interaction_split(tmp_path, "protdcal", attr=False)
-    ml.clear_load_cache()
-    x, _ = ml.load_embedding_data(tmp_path / "features", ["protdcal"], tmp_path / "DDI", "test")
-    assert x.shape == (2, 2)
-    assert "no 'layout' attribute" in capsys.readouterr().err
 
 
 THRESHOLDS = {"fpr0.01": {"threshold": .5}, "universe_prior": {"threshold": .5}}

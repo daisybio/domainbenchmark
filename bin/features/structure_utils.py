@@ -8,7 +8,7 @@ orientation domainsplit stored the membership row.
 Every encoder is `encode(cx, **params) -> 1-D vector` over a `Complex`, wrapped
 by `make_extractor`, which owns the loop: it walks the split's membership pairs
 that have a structure (`iter_structures`), computes the vector for both chain
-orders and writes both orientations in the interaction layout protdcal uses.
+orders and writes both orientations in the interaction layout protdcal_interaction uses.
 
 Degenerate input follows one rule: a value that is genuinely zero (no
 interface contact, no clash) is written as zero; anything undefined (missing

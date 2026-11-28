@@ -28,7 +28,8 @@ ESM3 = DATA / "embeddings" / "esm3_domain_embeddings.h5"
 STRUCTURES = DATA / "structures" / "structures.h5"
 METADATA = DATA / "metadata"
 # The test profile's features and combos, as PER_DB_BENCHMARK builds them.
-FEATURES = ["aacomp", "identity", "esm3_embeddings", "sasa_residue", "k_closest_distance_5k"]
+FEATURES = ["aacomp", "identity", "protdcal_per_domain", "protdcal_interaction", "esm3_embeddings",
+            "sasa_residue", "k_closest_distance_5k"]
 ALL = [f for f in FEATURES if f != "identity"]
 
 
@@ -52,6 +53,8 @@ def run(tmp_path, db_dir=DB_DIR, esm3=ESM3, structures=STRUCTURES, metadata=META
         *[a for f in FEATURES for a in ("--combo", f)], "--combo", ",".join(ALL),
         "--published", f"esm3_embeddings={esm3}",
         "--extracted", "aacomp=aacomp", "--extracted", "identity=identity",
+        "--extracted", "protdcal_per_domain=protdcal_per_domain",
+        "--extracted", "protdcal_interaction=protdcal_interaction",
         "--structure", "sasa_residue=sasa_residue",
         "--structure", "k_closest_distance_5k=k_closest_distance",
         "--structures", str(structures), "--metadata", str(metadata), *extra,
@@ -71,7 +74,7 @@ def db_copy(tmp_path, split=None, sql=None):
 def test_fixture_passes(tmp_path):
     rc, report = run(tmp_path)
     assert rc == 0, report
-    assert "OK: 4 split(s), 6 combo(s)" in report
+    assert "OK: 4 split(s), 8 combo(s)" in report
     assert "test_balanced: metadata row for all 151 DDIs" in report
     assert "WARNING" not in report
 

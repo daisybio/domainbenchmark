@@ -255,7 +255,7 @@ Used by CI and by `nf-test`.
 | `--modeljson` | `${projectDir}/assets` | Directory of model hyperparameter JSONs. |
 | `--skip` | `''` | Comma-separated feature/model names to skip. |
 | `--graph_models` | `kgiddi,ddiparsimony,kgiddi_random` | Graph models to run. |
-| `--machine_learning_features` | `identity,aacomp,aaencode,esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings` | Feature encodings fed to the classifiers. |
+| `--machine_learning_features` | `identity,aacomp,aaencode,protdcal_per_domain,protdcal_interaction,esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings` | Feature encodings fed to the classifiers. |
 | `--published_features` | `esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings` | Of those, the ones read from `--embeddings` instead of extracted from the databases. |
 | `--structure_informed_features` | `esm3_structure_embeddings` | Published features computed with structure input: kept out of the sequence-only `all_seq` combo. Must be a subset of `--published_features`; `none` marks nothing. |
 | `--embeddings` | `null` | domainsplit's `results/embeddings/` directory. Needed when `--published_features` is non-empty, but derived from `--input` when that is a directory (one level up, `embeddings/`). |

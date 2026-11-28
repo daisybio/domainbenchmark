@@ -11,7 +11,8 @@ keywords:
   - domain embeddings
   - aacomp
   - aaencode
-  - protdcal
+  - protdcal_per_domain
+  - protdcal_interaction
   - esm
   - prott5
   - h5

@@ -16,7 +16,7 @@ so an identity model there cannot rank above chance: `n_pairs_zero == n_pairs`
 in the file attrs is the exact check, the model's AUC only a reported one
 (constant input does not guarantee bitwise-equal backend output).
 
-Per instance *pair*, like protdcal (interaction layout, both orientations,
+Per instance *pair*, like protdcal_interaction (interaction layout, both orientations,
 `attrs["layout"] = "interaction"`), so the vector is symmetric. Deterministic:
 `seed` is part of the encoder ABI and unused.
 

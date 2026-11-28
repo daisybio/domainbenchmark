@@ -9,7 +9,7 @@ dir=${1:-$(mktemp -d)}
 mkdir -p "$dir" && cd "$dir"
 nextflow run "$repo" -profile test -stub-run --outdir results -ansi-log false > run1.log
 nextflow run "$repo" -profile test -stub-run --outdir results -ansi-log false -resume \
-    --machine_learning_features aacomp,identity,esm3_embeddings,aaencode > run2.log
+    --machine_learning_features aacomp,identity,protdcal_per_domain,protdcal_interaction,esm3_embeddings,aaencode > run2.log
 # Model tasks submitted in the resumed run, by combo (tag ends in _<combo>).
 rerun=$(grep -E ':(NEURAL_NETWORK|RANDOM_FOREST|SVM) \(' run2.log | grep -oE '\([^)]*\)' | sort -u)
 bad=$(echo "$rerun" | grep -vE '_(aaencode|all|all_seq)\)$' || true)

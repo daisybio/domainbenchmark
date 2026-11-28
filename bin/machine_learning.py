@@ -27,9 +27,6 @@ from typing import List
 from determinism import seed_everything
 
 
-# Fallback only, for files written before protdcal set attrs["layout"].
-interaction_encodings = ["protdcal"]
-
 # B3 / A2: bounded cache (was unbounded dict — held every (features, dataset,
 # balance) variant of train/validation/test simultaneously, which on
 # ESM/ProtT5 features stacked to many GB and dominated the GPU process RAM).
@@ -702,14 +699,6 @@ def load_embedding_data(
             embeddings_file = stack.enter_context(h5py.File(embeddings_file, "r"))
             # Interaction encoders mark their files with attrs["layout"].
             layout = embeddings_file.attrs.get("layout")
-            if layout is None and feature in interaction_encodings:
-                print(
-                    f"WARNING: {embeddings_file.filename} has no 'layout' attribute; "
-                    f"treating '{feature}' as interaction layout by name. "
-                    "Re-extract it to record the layout in the file.",
-                    file=sys.stderr,
-                )
-                layout = "interaction"
             digest = vocabulary_digest(embeddings_file, feature)
             if digest is not None:
                 file_digests[feature] = digest
