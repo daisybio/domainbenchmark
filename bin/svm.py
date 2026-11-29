@@ -3,16 +3,16 @@
 
 Structured exactly like random_forest.py: an explicit search loop ranked by
 DDI-level AP, the same three balance methods, the same probe_cuda contract.
-The model is a `Pipeline(StandardScaler, SVC)`: an SVM is scale-sensitive, the
+The model is a `Pipeline(StandardScaler, CalibratedClassifierCV(SVC))`: an SVM is scale-sensitive, the
 scaler is fitted on exactly the rows each fit trains on (every grid candidate
 and the refit), and it is pickled with the SVC, so prediction -- including
 --predict-only -- standardises with the training statistics. StandardScaler
 gives zero-variance columns scale 1.0, so they stay finite.
 
 cuML SVC notes (unverified -- no GPU on the machine this was written on):
-  * `random_state` is accepted and only feeds the internal cross-validation
-    that fits the Platt calibration behind `probability=True`; whether that
-    makes cuML's probabilities bitwise reproducible run to run is untested.
+  * `probability=True` is gone in cuML 26.10; probabilities come from
+    sklearn's `CalibratedClassifierCV(ensemble=False)` around the SVC. Whether
+    cuML's decision values are bitwise reproducible run to run is untested.
   * `class_weight` ('balanced' or a dict) is accepted, as in scikit-learn.
   * rapidsai/cuml#8579: a fit can fail with "Working set has already been
     initialized" after earlier fits in the same process. The task then fails
@@ -25,6 +25,7 @@ import pickle
 import time
 
 import numpy as np
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.model_selection import ParameterSampler
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -71,11 +72,14 @@ class SVMTrainer(DDIModelTrainer):
             from sklearn.svm import SVC
         # class_weight='balanced' (kept from the original port) corrects the
         # imbalance when balance_method='none' and is a no-op on a balanced set.
-        svc = SVC(
-            **params, probability=True, class_weight="balanced",
-            random_state=self._seed,
+        svc = SVC(**params, class_weight="balanced", random_state=self._seed)
+        # Platt scaling on 5-fold cross-validated decision values, then a refit
+        # on all rows: what SVC(probability=True) did. cuML 26.10 removed that
+        # flag and scikit-learn 1.9 deprecates it, both pointing here. The
+        # default cv (unshuffled StratifiedKFold) keeps it seed-free.
+        return make_pipeline(
+            StandardScaler(), CalibratedClassifierCV(svc, method="sigmoid", ensemble=False)
         )
-        return make_pipeline(StandardScaler(), svc)
 
     def _fit(self, params, x, y):
         model = self._new_model(params)
