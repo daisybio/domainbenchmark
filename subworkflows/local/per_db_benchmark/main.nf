@@ -30,7 +30,7 @@ include { DEGREE_BASELINE                               } from '../../../modules
 include { EVAL_ONE; EVALUATION                          } from '../../../modules/local/evaluation/main.nf'
 include { VERIFY_EMBEDDINGS                             } from '../../../modules/local/verify_embeddings/main.nf'
 include { METADATA; ENRICHMENT                          } from '../../../modules/local/enrichment/main.nf'
-include { csvToList; runLabel; referenceVariant; featureVariants; parseSeeds } from '../utils_nfcore_domainbenchmark_pipeline'
+include { csvToList; runLabel; referenceVariant; featureVariants; parseSeeds; metadataDir; structureCoverage; structurePlan } from '../utils_nfcore_domainbenchmark_pipeline'
 
 
 def embeddingsDir(features) {
@@ -239,17 +239,39 @@ workflow PER_DB_BENCHMARK {
             error("Feature combo id(s) ${dup_combo_ids.join(', ')} used twice: a feature may not be called 'all' or 'all_seq'.")
         }
 
-        // Every model scores every test split, so each (db, variant) receives
-        // exactly this many predictions. Known up front, which lets the
-        // EVALUATION group below emit as soon as its own models are done
-        // instead of waiting for the slowest model of every database.
-        // ENRICHMENT sees the primary seed's predictions only, so its group
-        // has one prediction per model; EVAL_ONE's has one per (ML model, seed)
-        // plus one per seed for the degree baseline, which ENRICHMENT never
-        // sees (ranking-only, W-15): (M + 1) x S and M.
-        def ml_models_per_variant = feature_combos.size() * ((nn_enabled ? 1 : 0) + (rf_enabled ? 1 : 0) + (svm_enabled ? 1 : 0))
-        def models_per_variant = ml_models_per_variant + graph_model_names.size()
-        def evals_per_variant  = (ml_models_per_variant + 1) * seeds.size() + graph_model_names.size()
+        // Splits domainsplit's coverage guard left without any structure
+        // (masked_all), per method = database id. A structure combo (one that
+        // holds a structure feature) runs only where structurePlan() allows:
+        // nowhere in a database whose train, validation or every test split is
+        // masked, else on the unmasked test splits only. Every other combo runs
+        // on every split.
+        def metadata_dir        = metadataDir()
+        def masked_by_method    = structureCoverage().masked
+        def is_structure_combo  = { combo -> combo.features.any { structure_features.contains(it) } }
+        // [tests: variant -> split, splits: [...]] a combo runs on in one
+        // database, or null when it does not run there. A sequence combo gets
+        // meta.tests itself, so its task meta (and hash) is what it always was.
+        def combo_scope = { meta, combo ->
+            if (!is_structure_combo.call(combo)) {
+                return [tests: meta.tests, splits: meta.splits ?: ['test']]
+            }
+            def plan = structurePlan(meta, masked_by_method)
+            plan.dropped ? null : [tests: plan.tests, splits: plan.splits]
+        }
+
+        // Predictions per (db, variant): every model whose combo is scored on
+        // the variant. Known up front, which lets the EVALUATION group below
+        // emit as soon as its own models are done instead of waiting for the
+        // slowest model of every database. ENRICHMENT sees the primary seed's
+        // predictions only, so its group has one prediction per model;
+        // EVAL_ONE's has one per (ML model, seed) plus one per seed for the
+        // degree baseline, which ENRICHMENT never sees (ranking-only, W-15):
+        // (M + 1) x S and M.
+        def n_ml_models = (nn_enabled ? 1 : 0) + (rf_enabled ? 1 : 0) + (svm_enabled ? 1 : 0)
+        def ml_models_for = { meta, variant ->
+            feature_combos.count { combo_scope.call(meta, it)?.tests?.containsKey(variant) } * n_ml_models
+        }
+        def models_per_variant = feature_combos.size() * n_ml_models + graph_model_names.size()
         // The guard counts real models only: the baseline alone is no benchmark.
         if (models_per_variant == 0) {
             error(
@@ -285,25 +307,37 @@ workflow PER_DB_BENCHMARK {
         // Everything that would otherwise only fail after training (see
         // bin/preflight.py). Its output gates the ML inputs (through ddi_keyed
         // below) and SASA_CACHE_SHARD, so a broken database costs minutes.
+        // Per database: its own metadata subfolder, its masked splits (no
+        // structure check or structure combo there, no af_* metadata columns)
+        // and only the combos that run in it.
         PREFLIGHT(
-            db_ch.map { meta, db_path -> tuple(meta, db_path, published_features, published_files) },
-            structures_file ?: [],
-            params.metadata ? file(params.metadata, checkIfExists: true) : [],
-            [
-                combos   : feature_combos*.features,
-                extracted: feature_specs.findAll { !it.structure }.collectEntries { [(it.name): it.module] },
-                structure: feature_specs.findAll { it.structure }.collectEntries { [(it.name): it.module] },
-            ]
+            db_ch.map { meta, db_path ->
+                def plan = structurePlan(meta, masked_by_method)
+                def spec = [
+                    combos   : feature_combos.findAll { combo_scope.call(meta, it) != null }*.features,
+                    extracted: feature_specs.findAll { !it.structure }.collectEntries { [(it.name): it.module] },
+                    structure: plan.dropped ? [:] : feature_specs.findAll { it.structure }.collectEntries { [(it.name): it.module] },
+                ]
+                tuple(meta, db_path, published_features, published_files,
+                      metadata_dir ? metadata_dir / meta.id : [], plan.masked, spec)
+            },
+            structures_file ?: []
         )
         preflight_ok = PREFLIGHT.out.report.map { meta, report -> tuple(meta.id, report) }
 
+        // structure_splits: the splits a structure feature is extracted on
+        // (and the SASA cache built over) in this database. Only
+        // FEATURE_EXTRACTION reads it; its tasks build their own meta.
+        def with_structure_splits = { meta, db_path ->
+            tuple(meta + [structure_splits: structurePlan(meta, masked_by_method).splits], db_path)
+        }
         FEATURE_EXTRACTION(
             Channel.fromList(feature_specs),
-            db_ch,
+            db_ch.map(with_structure_splits),
             structures_file ? Channel.value(structures_file) : Channel.empty(),
             db_ch.map { meta, db_path -> tuple(meta.id, meta, db_path) }
                 .join(preflight_ok)
-                .map { _id, meta, db_path, _report -> tuple(meta, db_path) }
+                .map { _id, meta, db_path, _report -> with_structure_splits.call(meta, db_path) }
         )
 
         // Gate the published files against the databases they will be paired
@@ -326,10 +360,13 @@ workflow PER_DB_BENCHMARK {
         // start when its own features are done rather than when the last
         // feature task of any database is. `remainder: true` because the
         // output is optional: a short group still emits when the channel closes.
-        def n_feature_runs = feature_specs.sum(0) { spec -> spec.seeds.size() }
+        def n_feature_files = { meta ->
+            def n_struct = structurePlan(meta, masked_by_method).splits.size()
+            feature_specs.sum(0) { spec -> spec.seeds.size() * (spec.structure ? n_struct : (meta.splits ?: ['test']).size()) }
+        }
         extracted_per_db = FEATURE_EXTRACTION.out.h5
-            .combine(db_ch.map { meta, _db_path -> tuple(meta.id, (meta.splits ?: ['test']).size()) }, by: 0)
-            .map { db_id, seeded_h5, n_splits -> tuple(groupKey(db_id, n_splits * n_feature_runs), seeded_h5) }
+            .combine(db_ch.map { meta, _db_path -> tuple(meta.id, n_feature_files.call(meta)) }, by: 0)
+            .map { db_id, seeded_h5, n -> tuple(groupKey(db_id, n), seeded_h5) }
             .groupTuple(remainder: true)
             // GroupKey -> plain String again, or the joins below never match.
             .map { key, files -> tuple(key.toString(), files) }
@@ -372,65 +409,32 @@ workflow PER_DB_BENCHMARK {
         // NN / RF (per-feature singletons + one all-concat run, gated by
         // params.machine_learning_models and --skip)
         // ---------------------------------------------------------------
-        nn_input_ch = nn_enabled ? ddi_keyed
-            .join(feature_files_per_db)
-            .combine(Channel.fromList(feature_combos.collect { [it] }))
-            .combine(Channel.fromList(seeds))
-            .combine(Channel.value(ml_config))
-            .map { _db_id, meta, ddi_dir, feature_files, combo, seed, cfg ->
-                def combo_id = combo.id
-                def m = [
-                    id      : "${meta.id}_neural_network_${combo_id}",
-                    db      : meta.db,
-                    model   : 'neural_network',
-                    features: combo.features,
-                    combo_id: combo_id,
-                    tests   : meta.tests,
-                    seed    : seed
-                ]
-                tuple(m, ddi_dir, comboFiles(feature_files, combo.features, meta.splits ?: ['test'], seed), cfg)
-            } : Channel.empty()
-        NEURAL_NETWORK(nn_input_ch)
-
-        rf_input_ch = rf_enabled ? ddi_keyed
-            .join(feature_files_per_db)
-            .combine(Channel.fromList(feature_combos.collect { [it] }))
-            .combine(Channel.fromList(seeds))
-            .combine(Channel.value(rf_config))
-            .map { _db_id, meta, ddi_dir, feature_files, combo, seed, cfg ->
-                def combo_id = combo.id
-                def m = [
-                    id      : "${meta.id}_random_forest_${combo_id}",
-                    db      : meta.db,
-                    model   : 'random_forest',
-                    features: combo.features,
-                    combo_id: combo_id,
-                    tests   : meta.tests,
-                    seed    : seed
-                ]
-                tuple(m, ddi_dir, comboFiles(feature_files, combo.features, meta.splits ?: ['test'], seed), cfg)
-            } : Channel.empty()
-        RANDOM_FOREST(rf_input_ch)
-
-        svm_input_ch = svm_enabled ? ddi_keyed
-            .join(feature_files_per_db)
-            .combine(Channel.fromList(feature_combos.collect { [it] }))
-            .combine(Channel.fromList(seeds))
-            .combine(Channel.value(svm_config))
-            .map { _db_id, meta, ddi_dir, feature_files, combo, seed, cfg ->
-                def combo_id = combo.id
-                def m = [
-                    id      : "${meta.id}_svm_${combo_id}",
-                    db      : meta.db,
-                    model   : 'svm',
-                    features: combo.features,
-                    combo_id: combo_id,
-                    tests   : meta.tests,
-                    seed    : seed
-                ]
-                tuple(m, ddi_dir, comboFiles(feature_files, combo.features, meta.splits ?: ['test'], seed), cfg)
-            } : Channel.empty()
-        SVM(svm_input_ch)
+        // One task per (db, combo, seed) whose combo runs in that database;
+        // `tests` / the staged split files are the combo's own scope.
+        def model_input = { model, cfg ->
+            ddi_keyed
+                .join(feature_files_per_db)
+                .combine(Channel.fromList(feature_combos.collect { [it] }))
+                .filter { _db_id, meta, _ddi_dir, _files, combo -> combo_scope.call(meta, combo) != null }
+                .combine(Channel.fromList(seeds))
+                .combine(Channel.value(cfg))
+                .map { _db_id, meta, ddi_dir, feature_files, combo, seed, config ->
+                    def scope = combo_scope.call(meta, combo)
+                    def m = [
+                        id      : "${meta.id}_${model}_${combo.id}",
+                        db      : meta.db,
+                        model   : model,
+                        features: combo.features,
+                        combo_id: combo.id,
+                        tests   : scope.tests,
+                        seed    : seed
+                    ]
+                    tuple(m, ddi_dir, comboFiles(feature_files, combo.features, scope.splits, seed), config)
+                }
+        }
+        NEURAL_NETWORK(nn_enabled ? model_input.call('neural_network', ml_config) : Channel.empty())
+        RANDOM_FOREST(rf_enabled ? model_input.call('random_forest', rf_config) : Channel.empty())
+        SVM(svm_enabled ? model_input.call('svm', svm_config) : Channel.empty())
 
         // ---------------------------------------------------------------
         // Graph models
@@ -566,23 +570,25 @@ workflow PER_DB_BENCHMARK {
         // (db, variant), then join back to the expanded db channel to recover
         // (meta, db_path) for the EVALUATION call.
         // ---------------------------------------------------------------
-        per_model_jsons_ch = EVAL_ONE.out.metrics
-            .map { meta, j -> tuple("${meta.db}::${meta.variant}".toString(), j) }
-            // `remainder: true` so a group a failed-and-ignored task left short
-            // still reaches EVALUATION rather than vanishing.
-            .groupTuple(size: evals_per_variant, remainder: true)
-            // groupTuple() emits in task-completion order. That list becomes
-            // eval_multiqc.py's --per_model_metrics argument order, and MultiQC
-            // writes its JSON in the order it was fed -- so without this sort
-            // the report bytes flip between runs depending on which model
-            // finished first. It also stabilises the task hash for -resume.
-            .map { key, jsons -> tuple(key, jsons.toSorted { a, b -> a.name <=> b.name }) }
-
         // One entry per (database, test variant). Train/validation splits are
-        // shared, so only the test split differs between an entry pair.
+        // shared, so only the test split differs between an entry pair. `info`
+        // rides beside the meta (so METADATA's and EVALUATION's task hashes do
+        // not move): how many models are scored on the variant and why the
+        // structure combos are not, if they are not.
         db_variant_ch = db_ch
             .flatMap { meta, db_path ->
-                meta.tests.collect { variant, split ->
+                def plan = structurePlan(meta, masked_by_method)
+                // A variant no model is scored on (every combo holds a structure
+                // feature and its split is masked) is left out of the report.
+                def scored = meta.tests.findAll { variant, split ->
+                    def n = ml_models_for.call(meta, variant) + graph_model_names.size()
+                    if (n == 0) {
+                        log.warn("[structure] ${runLabel(meta.id, variant)}: not evaluated -- every combo holds a " +
+                                 "structure feature and split ${split} is masked_all.")
+                    }
+                    n > 0
+                }
+                scored.collect { variant, split ->
                     def run_label = runLabel(meta.id, variant)
                     def m = [
                         id       : run_label,
@@ -591,9 +597,36 @@ workflow PER_DB_BENCHMARK {
                         split    : split,
                         run_label: run_label
                     ]
-                    tuple("${meta.id}::${variant}".toString(), m, db_path)
+                    def n_ml = ml_models_for.call(meta, variant)
+                    def info = [
+                        n_models      : n_ml + graph_model_names.size(),
+                        n_evals       : (n_ml + 1) * seeds.size() + graph_model_names.size(),
+                        split_masked  : plan.masked.contains(split),
+                        masked_splits : plan.masked,
+                        // Only when structure features run: why their combos
+                        // are missing from this variant's report.
+                        structure_skipped: !structure_features ? null
+                            : plan.dropped ? 'database'
+                            : plan.masked.contains(split) ? 'split' : null,
+                    ]
+                    tuple("${meta.id}::${variant}".toString(), m, db_path, info)
                 }
             }
+
+        per_model_jsons_ch = EVAL_ONE.out.metrics
+            .map { meta, j -> tuple("${meta.db}::${meta.variant}".toString(), j) }
+            // Sized per (db, variant): structure combos skip masked splits.
+            .combine(db_variant_ch.map { key, _m, _db_path, info -> tuple(key, info.n_evals) }, by: 0)
+            .map { key, j, n -> tuple(groupKey(key, n), j) }
+            // `remainder: true` so a group a failed-and-ignored task left short
+            // still reaches EVALUATION rather than vanishing.
+            .groupTuple(remainder: true)
+            // groupTuple() emits in task-completion order. That list becomes
+            // eval_multiqc.py's --per_model_metrics argument order, and MultiQC
+            // writes its JSON in the order it was fed -- so without this sort
+            // the report bytes flip between runs depending on which model
+            // finished first. It also stabilises the task hash for -resume.
+            .map { key, jsons -> tuple(key.toString(), jsons.toSorted { a, b -> a.name <=> b.name }) }
 
         // ---------------------------------------------------------------
         // Enrichment (only with --metadata): regress each model's errors on
@@ -601,13 +634,14 @@ workflow PER_DB_BENCHMARK {
         // the model-independent `observed` target once; ENRICHMENT runs per
         // prediction. Everything lands in that variant's EVALUATION report.
         // ---------------------------------------------------------------
-        if (params.metadata) {
-            def metadata_dir = file(params.metadata, checkIfExists: true)
+        if (metadata_dir) {
+            // Each database reads its own <metadata>/<db id>/; a masked split
+            // leaves out the af_* (ddi_metadata.csv) columns.
             METADATA(
                 db_variant_ch
-                    .map { _key, m, _db_path -> tuple(m.db, m) }
+                    .map { _key, m, _db_path, info -> tuple(m.db, m, info.split_masked) }
                     .combine(ddi_keyed.map { id, _meta, ddi_dir -> tuple(id, ddi_dir) }, by: 0)
-                    .map { _db_id, m, ddi_dir -> tuple(m, metadata_dir, ddi_dir) }
+                    .map { _db_id, m, masked, ddi_dir -> tuple(m, metadata_dir / m.db, ddi_dir, masked) }
             )
             def by_variant = { m, f -> tuple("${m.db}::${m.variant}".toString(), f) }
             // Primary seed only (W6-D1): one fit per model, labelled as such
@@ -622,7 +656,10 @@ workflow PER_DB_BENCHMARK {
             // Sorted like the EVAL_ONE group, for the same reasons.
             enrichment_ch = ENRICHMENT.out.json
                 .map(by_variant)
-                .groupTuple(size: models_per_variant, remainder: true)
+                .combine(db_variant_ch.map { key, _m, _db_path, info -> tuple(key, info.n_models) }, by: 0)
+                .map { key, j, n -> tuple(groupKey(key, n), j) }
+                .groupTuple(remainder: true)
+                .map { key, jsons -> tuple(key.toString(), jsons) }
                 .join(METADATA.out.observed.map(by_variant))
                 .map { key, jsons, observed ->
                     tuple(key, (jsons + [observed]).toSorted { a, b -> a.name <=> b.name })
@@ -637,23 +674,28 @@ workflow PER_DB_BENCHMARK {
         // report.
         evaluation_input_ch = db_variant_ch
             .join(per_model_jsons_ch, remainder: true)
-            .map { key, meta, db_path, jsons ->
+            .map { key, meta, db_path, info, jsons ->
                 if (meta == null || jsons == null) {
                     error("No predictions reached evaluation for ${key}: every model for this test split failed or was skipped.")
                 }
                 if (jsons.every { it.name.startsWith('degree_baseline.seed') }) {
                     error("Only the ranking-only baseline reached evaluation for ${key}: every model failed.")
                 }
-                tuple(key, meta, db_path, jsons)
+                tuple(key, meta, db_path, info, jsons)
             }
             // Without --metadata there is no enrichment entry: stage nothing.
             .join(enrichment_ch, remainder: true)
             // structure_features / structure_informed: the report marks
             // `<model>_<feature>` / `_all` models built on either as
             // structure-assisted (the AF3 caveat applies to the former only).
-            .map { _key, meta, db_path, jsons, enrichment ->
+            // structure_skipped / structure_masked only when the structure
+            // combos are missing here, so every other report's hash stays.
+            .map { _key, meta, db_path, info, jsons, enrichment ->
+                def skipped = info.structure_skipped
+                    ? [structure_skipped: info.structure_skipped, structure_masked: info.masked_splits.join(',')]
+                    : [:]
                 tuple(meta + [structure_features: structure_features.join(','),
-                              structure_informed: ml_features.findAll { structure_informed.contains(it) }.join(',')],
+                              structure_informed: ml_features.findAll { structure_informed.contains(it) }.join(',')] + skipped,
                       db_path, jsons, enrichment ?: [])
             }
         EVALUATION(evaluation_input_ch)

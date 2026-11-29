@@ -129,6 +129,7 @@ workflow PIPELINE_INITIALISATION {
 
         validateDatasets(datasets)
         validateModelParams()
+        validateDomainsplitOutputs(datasets)
         db_ch = Channel.fromList(datasets)
     } else {
         error "No input provided: set --input <samplesheet.csv|databases/>"
@@ -305,6 +306,156 @@ def referenceVariant(variant, tests) {
     }
     def refs = tests.keySet().findAll { variantRatio(it) == [1L, 1L] }.sort()
     refs.size() == 1 ? refs[0] : null
+}
+
+//
+// Structure features left after --machine_learning_models / --skip: the same
+// rule PER_DB_BENCHMARK applies (none without an enabled ML model).
+//
+def enabledStructureFeatures() {
+    def skip = csvToList(params.skip)
+    def any_ml = csvToList(params.machine_learning_models).any { !skip.contains(it) }
+    any_ml ? csvToList(params.machine_learning_features_structure).findAll { !skip.contains(it) } : []
+}
+
+//
+// A run-level path param that defaults to a sibling of the databases/
+// directory domainsplit publishes (like --embeddings): `none` -> null, set ->
+// that path, unset -> `<input>/../<relative>`. Fails when the path does not
+// exist or cannot be derived (samplesheet input).
+//
+def domainsplitSibling(name, relative, remedy) {
+    def v = params[name]
+    if (v instanceof Boolean) {
+        error("--${name} arrived without a value (or as ''). ${remedy}")
+    }
+    if (v && v.toString().toLowerCase() == 'none') {
+        return null
+    }
+    if (v) {
+        return file(v.toString(), checkIfExists: true)
+    }
+    def input_path = params.input ? file(params.input) : null
+    if (!input_path || !input_path.isDirectory()) {
+        error("--${name} is not set, and it can only be derived from a directory --input " +
+              "(a samplesheet's rows can point at several runs). ${remedy}")
+    }
+    def candidate = input_path.getParent() / relative
+    if (!candidate.exists()) {
+        error("--${name} is not set and ${candidate} (beside --input) does not exist. ${remedy}")
+    }
+    candidate
+}
+
+//
+// domainsplit's metadata/ directory (one <method>/ subfolder per database), or
+// null with --metadata none. Enrichment is on by default.
+//
+def metadataDir() {
+    domainsplitSibling('metadata', 'metadata',
+        "Set --metadata to domainsplit's results/metadata/, or --metadata none to run without enrichment.")
+}
+
+//
+// Splits whose structures domainsplit's coverage guard masked entirely
+// (action `masked_all` in reports/structure_coverage_balance.tsv), as
+// [masked: [method: [split, ...]], seen: [method: [split, ...]]]. Read only
+// when structure features or enrichment are on; empty with
+// --structure_coverage none (a domainsplit run without the guard).
+//
+def structureCoverage() {
+    if (!enabledStructureFeatures() && metadataDir() == null) {
+        return [masked: [:], seen: [:], table: null]
+    }
+    def tsv = domainsplitSibling('structure_coverage', 'reports/structure_coverage_balance.tsv',
+        "Set --structure_coverage to domainsplit's reports/structure_coverage_balance.tsv, or " +
+        "--structure_coverage none for a domainsplit run without the coverage guard (nothing is masked).")
+    if (tsv == null) {
+        return [masked: [:], seen: [:], table: null]
+    }
+    def lines = tsv.readLines().findAll { it.trim() }
+    def header = lines ? lines[0].split('\t', -1)*.trim() : []
+    def col = ['method', 'split', 'action'].collectEntries { [(it): header.indexOf(it)] }
+    if (col.values().any { it < 0 }) {
+        error("${tsv} is not a tab-separated table with columns method, split, action (header: ${header}).")
+    }
+    def masked = [:]
+    def seen = [:]
+    lines.drop(1).each { line ->
+        def f = line.split('\t', -1)*.trim()
+        def (method, split, action) = [f[col.method], f[col.split], f[col.action]]
+        seen.get(method, [] as Set) << split
+        if (action == 'masked_all') {
+            masked.get(method, [] as Set) << split
+        }
+    }
+    [masked: masked, seen: seen, table: tsv]
+}
+
+//
+// Where the structure features of one database run, from the masked splits of
+// its method. Train or validation masked, or every test split masked: no
+// structure combo runs for the database (`skipped: 'database'`). Otherwise the
+// structure combos train and are scored on the unmasked test splits only.
+//
+def structurePlan(meta, masked_by_method) {
+    def masked = (masked_by_method[meta.id] ?: []) as Set
+    def masked_tests = meta.tests.findAll { _v, split -> masked.contains(split) }
+    def dropped = masked.contains('train') || masked.contains('validation') ||
+        (meta.tests && masked_tests.size() == meta.tests.size())
+    [
+        masked : masked.toSorted(),
+        dropped: dropped,
+        tests  : dropped ? [:] : meta.tests.findAll { _v, split -> !masked.contains(split) },
+        splits : dropped ? [] : (meta.splits ?: ['test']).findAll { !masked.contains(it) },
+    ]
+}
+
+//
+// Launch-time checks of the metadata directory and the coverage table against
+// the dataset list: each database needs metadata/<id>/{domain,ddi}_metadata.csv
+// and a coverage row for each of its splits (another run's table would mask
+// the wrong splits).
+//
+def validateDomainsplitOutputs(datasets) {
+    def md = metadataDir()
+    if (md != null) {
+        if ((md / 'domain_metadata.csv').exists()) {
+            error("${md} holds domain_metadata.csv directly. Since domainsplit's per-method export, " +
+                  "--metadata is the directory with one <database id>/ subfolder per database " +
+                  "(domainsplit's results/metadata/).")
+        }
+        datasets.each { ds ->
+            def missing = ['domain_metadata.csv', 'ddi_metadata.csv'].findAll { !(md / ds[0].id / it).exists() }
+            if (missing) {
+                error("Database ${ds[0].id}: ${md}/${ds[0].id}/ lacks ${missing.join(', ')}. The metadata " +
+                      "subfolder is matched by dataset id, which must equal domainsplit's method name. " +
+                      "--metadata none runs without enrichment.")
+            }
+        }
+        log.info("[metadata] enrichment from ${md}/<database>/")
+    }
+    def cov = structureCoverage()
+    // A given table must cover every split (a truncated one would mask nothing).
+    if (cov.table != null) {
+        datasets.each { ds ->
+            def meta = ds[0]
+            def unseen = (meta.splits ?: []).findAll { !(cov.seen[meta.id] ?: []).contains(it) }
+            if (unseen) {
+                error("The structure coverage table has no row for database ${meta.id}, split(s) " +
+                      "${unseen.join(', ')}: is it from another domainsplit run?")
+            }
+            def plan = structurePlan(meta, cov.masked)
+            if (plan.masked) {
+                def what = enabledStructureFeatures()
+                    ? (plan.dropped ? 'no structure combo runs'
+                                    : "structure combos skip ${meta.tests.findAll { !plan.tests.containsKey(it.key) }.values().join(', ')}")
+                    : 'no structure features enabled'
+                log.info("[structure] ${meta.id}: masked_all in ${plan.masked.join(', ')} -> ${what}" +
+                         (md != null ? '; af_* metadata columns unused there' : ''))
+            }
+        }
+    }
 }
 
 //

@@ -13,6 +13,10 @@ split's `<split>_instances.csv` and the run-wide metadata directory:
   numeric af_* columns): the rows whose instance pair belongs to this split,
   averaged per DDI. Every numeric column is kept.
 
+On a split domainsplit's coverage guard left without structures
+(`masked_all`, --structure_masked) the af_* columns of ddi_metadata.csv are
+left out and recorded as dropped: that split carries no structure feature.
+
 Missing values stay missing (no imputation); eval_enrichment counts the rows
 they cost. The `observed` target (true label) is fit here once on every
 complete test DDI, as the reference row of the report; eval_enrichment.py
@@ -34,6 +38,20 @@ DDI_ID_COLS = {
     "pfam_id_a", "pfam_id_b", "uniprot_id_a", "uniprot_id_b",
     "instance_id_a", "instance_id_b", "source",
 }
+
+
+STRUCTURE_MASKED = "no structure in this split (coverage guard: masked_all)"
+
+
+def without_ddi_metadata(ddi_md):
+    """ddi_metadata.csv with no rows, plus {column: reason} for its feature columns.
+
+    For a split the coverage guard masked: build_table then adds no DDI-level
+    column, and the report lists each one as dropped instead.
+    """
+    # By header, not dtype: a header-only file reads every column as object.
+    cols = sorted(c for c in ddi_md.columns if c not in DDI_ID_COLS)
+    return ddi_md.iloc[0:0], {c: STRUCTURE_MASKED for c in cols}
 
 
 def _canonical(df, a, b):
@@ -128,12 +146,12 @@ def build_table(domain_md, ddi_md, instances):
     return table, n_partial
 
 
-def observed_result(table, threads=1, n_partial_pair_metadata=0):
+def observed_result(table, threads=1, n_partial_pair_metadata=0, masked_columns=None):
     complete, used, dropped, counts = complete_cases(table, feature_columns(table))
     return {
         "counts": {"n_ddis": int(len(table)), **counts,
                    "n_ddis_partial_pair_metadata": n_partial_pair_metadata},
-        "dropped_columns": dropped,
+        "dropped_columns": {**(masked_columns or {}), **dropped},
         "targets": {"observed": analyse("observed", complete[used], complete["label"].to_numpy(),
                                          table_sd(table), threads)},
     }
@@ -146,16 +164,22 @@ def main():
     p.add_argument("--out_table", required=True)
     p.add_argument("--out_observed", required=True)
     p.add_argument("--threads", type=int, default=1)
+    p.add_argument("--structure_masked", action="store_true",
+                   help="The coverage guard left this split without structures: leave out ddi_metadata.csv's columns")
     args = p.parse_args()
 
     read = lambda name: pd.read_csv(os.path.join(args.metadata, name))  # noqa: E731
     instances = pd.read_csv(args.instances, dtype={c: str for c in ("domain_1", "domain_2", "instance_1", "instance_2")})
-    table, n_partial = build_table(read("domain_metadata.csv"), read("ddi_metadata.csv"), instances)
+    ddi_md, masked = read("ddi_metadata.csv"), {}
+    if args.structure_masked:
+        ddi_md, masked = without_ddi_metadata(ddi_md)
+        print(f"[metadata] split without structures (masked_all): leaving out {sorted(masked)}")
+    table, n_partial = build_table(read("domain_metadata.csv"), ddi_md, instances)
     table.to_csv(args.out_table, index=False)
     print(f"[metadata] {len(table)} DDIs, {len(table.columns) - 3} feature columns -> {args.out_table}")
 
     with open(args.out_observed, "w", encoding="utf-8") as fh:
-        json.dump(observed_result(table, args.threads, n_partial), fh, indent=1)
+        json.dump(observed_result(table, args.threads, n_partial, masked), fh, indent=1)
 
 
 if __name__ == "__main__":

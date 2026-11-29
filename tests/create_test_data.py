@@ -18,8 +18,13 @@ per-run embedding files domainsplit publishes:
 and, beside `databases/`, the AF3 structures and the enrichment metadata:
 
     structures/structures.h5          domainsplit's ENRICH_STRUCTURAL layout
-    metadata/domain_metadata.csv      per-instance numeric metadata
-    metadata/ddi_metadata.csv         per-instance-pair af_* metadata
+    metadata/<dataset>/domain_metadata.csv   per-instance numeric metadata
+    metadata/<dataset>/ddi_metadata.csv      per-instance-pair af_* metadata
+    reports/structure_coverage_balance.tsv   domainsplit's coverage-guard table
+
+(domainsplit exports metadata per method; the fixture writes the same run-wide
+files into each dataset's folder, which build_table filters by instance pair.
+The coverage table masks nothing, so every structure feature runs.)
 
 Everything is synthesised — no real database is needed, and the generator is
 deterministic (fixed seed), so re-running it produces byte-identical content
@@ -548,6 +553,24 @@ def write_embedding_file(path: Path, model: str, instances) -> None:
     )
 
 
+def write_coverage_table(path: Path) -> None:
+    """domainsplit's reports/structure_coverage_balance.tsv with nothing masked.
+
+    The pipeline reads only method, split and action; the counts are zero
+    placeholders and the action `off` (guard disabled, nothing masked).
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cols = ["method", "split", "label", "ddis", "covered_before", "covered_after", "masked",
+            "fraction_before", "fraction_after", "action"]
+    with open(path, "w") as fh:
+        fh.write("\t".join(cols) + "\n")
+        for dataset, splits in DATASETS.items():
+            for split in splits:
+                for label in ("positive", "negative"):
+                    fh.write("\t".join([dataset, split, label, "0", "0", "0", "0", "0.0", "0.0", "off"]) + "\n")
+    print(f"  {path.name}: nothing masked")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -597,7 +620,11 @@ def main():
     write_structure_file(structures_out / "structures.h5", instance_info, memberships)
 
     print("\n[metadata]")
-    write_metadata(out.parent / "metadata", instance_info, memberships)
+    for dataset in DATASETS:
+        write_metadata(out.parent / "metadata" / dataset, instance_info, memberships)
+
+    print("\n[reports]")
+    write_coverage_table(out.parent / "reports" / "structure_coverage_balance.tsv")
 
     print(f"\nWrote fixture to {out.parent}")
 

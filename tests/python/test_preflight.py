@@ -26,7 +26,7 @@ DATA = REPO / "tests" / "data"
 DB_DIR = DATA / "databases" / "random"
 ESM3 = DATA / "embeddings" / "esm3_domain_embeddings.h5"
 STRUCTURES = DATA / "structures" / "structures.h5"
-METADATA = DATA / "metadata"
+METADATA = DATA / "metadata" / "random"  # per-method layout, like domainsplit
 # The test profile's features and combos, as PER_DB_BENCHMARK builds them.
 FEATURES = ["aacomp", "identity", "protdcal_per_domain", "protdcal_interaction", "esm3_embeddings",
             "sasa_residue", "k_closest_distance_5k"]
@@ -251,3 +251,18 @@ def test_metadata_without_feature_column(tmp_path):
         df[keep].to_csv(metadata / name, index=False)
     rc, report = run(tmp_path, metadata=metadata)
     assert rc == 1 and "no feature column" in report
+
+
+def test_structure_masked_split_skips_structure_and_ddi_metadata(tmp_path):
+    """A split the coverage guard masked: no structure check, no structure combo,
+    no ddi_metadata.csv column -- so a split whose has_structure is all 0 passes."""
+    db_dir = db_copy(tmp_path, "test_realistic", "UPDATE ddi_split_membership SET has_structure = 0")
+    rc, report = run(tmp_path, db_dir=db_dir)
+    assert rc == 1 and "FAILED test_realistic structures" in report
+
+    rc, report = run(tmp_path, db_dir=db_dir, extra=("--structure_masked", "test_realistic"))
+    assert rc == 0, report
+    assert "test_realistic: no structures (coverage guard masked_all)" in report
+    assert "test_realistic [sasa_residue]" not in report
+    assert "test_balanced [sasa_residue]" in report
+    assert "test_realistic: metadata row for all" in report

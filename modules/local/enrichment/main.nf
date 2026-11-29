@@ -11,7 +11,9 @@ process METADATA {
     container "docker.io/konstantinpelz/domainbenchmark-general:1.0.2"
 
     input:
-        tuple val(meta), path(metadata_dir), path(ddi_dir)
+        // structure_masked: the coverage guard left this split without
+        // structures, so its af_* (ddi_metadata.csv) columns are left out.
+        tuple val(meta), path(metadata_dir, stageAs: 'metadata'), path(ddi_dir), val(structure_masked)
 
     output:
         tuple val(meta), path("metadata_table.csv"), emit: table
@@ -24,11 +26,12 @@ process METADATA {
             --instances ${ddi_dir}/${meta.split}_instances.csv \\
             --threads ${task.cpus} \\
             --out_table metadata_table.csv \\
-            --out_observed observed.json
+            --out_observed observed.json ${structure_masked ? '--structure_masked' : ''}
         """
 
     stub:
         """
+        # structure_masked=${structure_masked}
         echo 'domain_a,domain_b,label' > metadata_table.csv
         echo '{"counts": {"n_ddis": 0, "n_with_metadata": 0, "n_complete": 0, "n_missing_by_column": {}}, "dropped_columns": {}, "targets": {}}' > observed.json
         """

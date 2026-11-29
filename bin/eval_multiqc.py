@@ -213,6 +213,21 @@ def parse_arguments():
              "model is marked.",
     )
     p.add_argument(
+        "--structure_skipped",
+        choices=("database", "split"),
+        default=None,
+        help="Why the structure combos are missing from this report: `database` "
+             "(none ran for the database: train, validation or every test split "
+             "is masked) or `split` (not scored on this test split). Set by "
+             "PER_DB_BENCHMARK from domainsplit's coverage table.",
+    )
+    p.add_argument(
+        "--structure_masked",
+        default=None,
+        help="Comma-separated splits of this database the coverage guard left "
+             "without structures (masked_all); shown with --structure_skipped.",
+    )
+    p.add_argument(
         "--ppi_score_cutoff",
         type=int,
         default=DEFAULT_PPI_SCORE_CUTOFF,
@@ -334,6 +349,16 @@ def primary_seed_note(seeds) -> str:
     return f" Primary seed only: seed {seeds[0]} of {', '.join(map(str, seeds))}."
 
 
+def structure_skipped_note(skipped, masked) -> str:
+    """Why the structure combos are missing from a dataset's report ("" if they are not)."""
+    if not skipped:
+        return ""
+    where = ("not run for this database" if skipped == "database"
+             else "not scored on this test set")
+    return (f" Structure feature combos were {where}: domainsplit's coverage guard masked every "
+            f"structure of split(s) {masked or '?'} (masked_all).")
+
+
 def write_multiqc_json_metrics(
     metrics_aucap,
     roc_curves,
@@ -345,6 +370,7 @@ def write_multiqc_json_metrics(
     af3_features=(),
     seed_sets=None,
     seeds=(),
+    structure_note="",
 ) -> None:
     # Write MultiQC JSON blocks for metrics, ROC and PR curves
     # @metrics_aucap: dict with AUC and AP metrics per model
@@ -473,7 +499,7 @@ def write_multiqc_json_metrics(
             "Hetero PR AP SD": {"title": "Hetero PR AP SD", "description": "Sample SD over seeds.",
                                 "scale": False, "format": "{:,.3f}"},
         }
-    description = PAIRS_NOTE + seeds_desc + " " + SCORE_NOTE + " " + BASELINE_NOTE
+    description = PAIRS_NOTE + seeds_desc + " " + SCORE_NOTE + " " + BASELINE_NOTE + structure_note
     if af3_models:
         description += " " + AF3_CAVEAT
     table_block = {
@@ -1444,6 +1470,7 @@ def main():
         af3_features=[f.strip() for f in (args.structure_features or "").split(",") if f.strip()],
         seed_sets=seed_sets,
         seeds=seeds,
+        structure_note=structure_skipped_note(args.structure_skipped, args.structure_masked),
     )
     print("[INFO] MultiQC JSON blocks written for model evaluation metrics and curves.")
 

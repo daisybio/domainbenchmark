@@ -25,7 +25,7 @@ import enrichment_plots as ep  # noqa: E402
 from enrichment_plots import load_inputs, tidy, write_enrichment_blocks  # noqa: E402
 
 DATA = REPO / "tests" / "data"
-METADATA = DATA / "metadata"
+METADATA = DATA / "metadata" / "random"  # per-method layout, like domainsplit
 
 
 def _instances(split="test_balanced"):
@@ -459,3 +459,18 @@ def test_agreement_emission(tmp_path):
                  "targets": {name: ee.analyse(name, X, y, sd)}}
         ids = write_enrichment_blocks({"ds": {"observed": reference, "models": {"m": model}}}, str(out))
         assert {"enrichment_agreement_summary", "enrichment_agreement_detail"} <= set(ids)
+
+
+def test_structure_masked_split_drops_ddi_columns(tmp_path):
+    """--structure_masked: no af_* column in the table, each recorded as dropped."""
+    inst = tmp_path / "test_balanced_instances.csv"
+    _instances().to_csv(inst, index=False)
+    table, observed = tmp_path / "metadata_table.csv", tmp_path / "observed.json"
+    subprocess.run([sys.executable, str(BIN / "create_metadata.py"), "--metadata", str(METADATA),
+                    "--instances", str(inst), "--out_table", str(table), "--out_observed", str(observed),
+                    "--structure_masked"], check=True, cwd=BIN)
+    cols = pd.read_csv(table).columns
+    assert not [c for c in cols if c.startswith("af_")]
+    assert "length_min" in cols
+    dropped = json.loads(observed.read_text())["dropped_columns"]
+    assert dropped["af_iptm"] == dropped["af_pae_mean"] == create_metadata.STRUCTURE_MASKED

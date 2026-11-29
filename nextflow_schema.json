@@ -66,11 +66,15 @@
                 },
                 "metadata": {
                     "type": "string",
-                    "format": "directory-path",
-                    "exists": true,
-                    "description": "Directory holding domain_metadata.csv and ddi_metadata.csv for the enrichment report.",
-                    "help_text": "When set, every model's predictions are regressed on DDI metadata (error per class, predicted label, confusion class; the label itself once per test split) and the results appear in each dataset's report and the combined report. domain_metadata.csv: instance_id, pfam_id, uniprot_id plus numeric columns (aggregated per DDI as <col>_min/<col>_max). ddi_metadata.csv: pfam_id_a, pfam_id_b, uniprot_id_a, uniprot_id_b, instance_id_a, instance_id_b, source plus numeric af_* columns. A prediction without a metadata row fails the task.",
+                    "description": "domainsplit's results/metadata/ directory (one <database id>/ subfolder per database), or 'none' to turn enrichment off.",
+                    "help_text": "Left unset it is derived like --embeddings: metadata/ beside --input's databases/ directory (a samplesheet input needs it explicitly). Each database reads <metadata>/<database id>/domain_metadata.csv and ddi_metadata.csv, so the dataset id must equal domainsplit's method name. Every model's predictions are regressed on DDI metadata (error per class, predicted label, confusion class; the label itself once per test split) and the results appear in each dataset's report and the combined report. domain_metadata.csv: instance_id, pfam_id, uniprot_id plus numeric columns (aggregated per DDI as <col>_min/<col>_max). ddi_metadata.csv: pfam_id_a, pfam_id_b, uniprot_id_a, uniprot_id_b, instance_id_a, instance_id_b, source plus numeric af_* columns. A prediction without a metadata row fails the task.",
                     "fa_icon": "fas fa-table"
+                },
+                "structure_coverage": {
+                    "type": "string",
+                    "description": "domainsplit's reports/structure_coverage_balance.tsv, or 'none' for a run without the coverage guard.",
+                    "help_text": "Splits marked masked_all carry no structure: structure combos are not scored on such a test split, and run nowhere in a database whose train, validation or every test split is masked; enrichment leaves out the af_* columns there. Left unset it is derived: reports/structure_coverage_balance.tsv beside --input's databases/ directory (a samplesheet input needs it explicitly). Read only with structure features or enrichment on.",
+                    "fa_icon": "fas fa-filter"
                 },
                 "email": {
                     "type": "string",
@@ -170,7 +174,10 @@
                     "fa_icon": "fas fa-sort-amount-down"
                 },
                 "seeds": {
-                    "type": ["string", "integer"],
+                    "type": [
+                        "string",
+                        "integer"
+                    ],
                     "default": "42",
                     "description": "Training seeds, comma-separated (e.g. 42,43,44). The first one is the primary seed.",
                     "help_text": "Every seed-dependent task (NN / RF / SVM training, a seeded feature encoder (none today), the degree baseline, per-model evaluation) runs once per seed; seed-free tasks run once. The first seed listed is the primary seed: graph models, enrichment, ROC/PR curves, by-source accuracy and the pairwise bootstrap tests use it. With more than one seed the metric tables show the mean over seeds plus SD, min-max and a per-seed table, and outputs of seed-dependent tasks are published under `seed<N>/`. Use a fresh --outdir when changing the number of seeds. Quote it in a params file (`seeds: '42,43'`).",

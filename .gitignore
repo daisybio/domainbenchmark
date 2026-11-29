@@ -191,6 +191,8 @@ work/
 !tests/data/databases/**/*.sqlite3
 *.fasta
 *.tsv
+# ...except the coverage-guard fixture -profile test reads.
+!tests/data/reports/structure_coverage_balance.tsv
 *.pkl
 **/__pycache__/
 tmp/

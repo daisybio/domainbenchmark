@@ -229,4 +229,51 @@ nextflow_pipeline {
             assert (workflow.stdout + workflow.stderr).any { it.contains('Feature(s) listed more than once: aacomp') }
         }
     }
+
+    test("flat metadata directory fails at launch") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                metadata = "${projectDir}/tests/data/metadata/random"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).any { it.contains('holds domain_metadata.csv directly') }
+        }
+    }
+
+    test("database without a metadata subfolder fails at launch") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                metadata = "${projectDir}/tests/data"
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).any { it.contains('lacks domain_metadata.csv, ddi_metadata.csv') }
+        }
+    }
+
+    test("samplesheet input without --metadata fails at launch") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input = "${projectDir}/assets/samplesheet_example.csv"
+                metadata = null
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).any { it.contains('--metadata is not set, and it can only be derived from a directory --input') }
+        }
+    }
+
 }

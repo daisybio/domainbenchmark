@@ -14,10 +14,12 @@ process PREFLIGHT {
     container "docker.io/konstantinpelz/domainbenchmark-general:1.0.2"
 
     input:
-        tuple val(meta), path(database_dir, stageAs: "input_db"), val(published_features), path(published_files, stageAs: 'published/*')
+        // metadata: this database's <metadata>/<db id>/ ([] without enrichment);
+        // structure_masked: its splits without structures (coverage guard);
+        // spec: [combos: [[feature, ...], ...], extracted: [name: module], structure: [name: module]],
+        // only the combos that run in this database.
+        tuple val(meta), path(database_dir, stageAs: "input_db"), val(published_features), path(published_files, stageAs: 'published/*'), path(metadata, stageAs: 'metadata'), val(structure_masked), val(spec)
         path(structures, stageAs: 'structures.h5')
-        path(metadata, stageAs: 'metadata')
-        val(spec)   // [combos: [[feature, ...], ...], extracted: [name: module], structure: [name: module]]
 
     output:
         tuple val(meta), path("preflight.txt"), emit: report
@@ -33,7 +35,8 @@ process PREFLIGHT {
             spec.extracted.collect { n, m -> "--extracted ${n}=${m}" } +
             spec.structure.collect { n, m -> "--structure ${n}=${m}" } +
             (structures ? ['--structures structures.h5'] : []) +
-            (metadata ? ['--metadata metadata'] : [])
+            (metadata ? ['--metadata metadata'] : []) +
+            structure_masked.collect { "--structure_masked ${it}" }
         ).join(' \\\n            ')
         """
         preflight.py \\
@@ -42,7 +45,9 @@ process PREFLIGHT {
         """
 
     stub:
+        // The comment records the per-database inputs for tests/stub_structure_masked.sh.
         """
+        # structure_masked=${structure_masked.join(',')} metadata=${metadata ? 'yes' : 'no'} structure=${spec.structure.keySet().join(',')}
         touch preflight.txt
         """
 }

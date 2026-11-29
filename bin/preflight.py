@@ -66,6 +66,9 @@ def parse_args(argv=None):
     p.add_argument("--structure", action="append", default=[], metavar="FEATURE=MODULE")
     p.add_argument("--structures", type=Path, help="domainsplit's structures.h5")
     p.add_argument("--metadata", type=Path, help="Directory with domain_metadata.csv and ddi_metadata.csv")
+    p.add_argument("--structure_masked", action="append", default=[], metavar="SPLIT",
+                   help="Split the coverage guard left without structures (masked_all): no structure "
+                        "check or structure combo there, no ddi_metadata.csv columns. Repeatable.")
     p.add_argument("--report", type=Path, default=Path("preflight.txt"))
     return p.parse_args(argv)
 
@@ -170,15 +173,18 @@ def instances_frame(pairs, labels):
     )
 
 
-def check_metadata(metadata_dir, pairs, labels):
+def check_metadata(metadata_dir, pairs, labels, structure_masked=False):
     """Every test DDI gets a metadata row: the two calls ENRICHMENT would fail in."""
     import create_metadata
     import eval_enrichment
 
     instances = instances_frame(pairs, labels)
+    ddi_md = pd.read_csv(metadata_dir / "ddi_metadata.csv")
+    if structure_masked:  # as METADATA --structure_masked
+        ddi_md, _ = create_metadata.without_ddi_metadata(ddi_md)
     table, _ = create_metadata.build_table(
         pd.read_csv(metadata_dir / "domain_metadata.csv"),
-        pd.read_csv(metadata_dir / "ddi_metadata.csv"),
+        ddi_md,
         instances,
     )
     # METADATA's observed fit needs one; identifier-only files pass the join.
@@ -245,7 +251,10 @@ def main(argv=None):
                     f"{importlib.import_module(f'features.{module}').MIN_SEQUENCE_LENGTH})")
 
         structure_pairs = None
-        if structure and args.structures is not None:
+        masked = split in args.structure_masked
+        if masked and structure:
+            log(f"{split}: no structures (coverage guard masked_all); structure combos skip it")
+        if structure and args.structures is not None and not masked:
             structure_pairs = check(f"{split} structures", check_structures, db, args.structures,
                                     atom_encoders, check_cb)
             if structure_pairs is not None:
@@ -262,6 +271,8 @@ def main(argv=None):
 
         for combo in combos:
             if any(f in structure for f in combo):
+                if masked:
+                    continue
                 if structure_pairs is None:
                     continue  # the structure failure is already recorded
                 by_label = combo_resolution(pairs, labels, combo, published, structure_pairs)
@@ -278,7 +289,7 @@ def main(argv=None):
                 log(f"{split} [{name}]: {n_pos} positive / {n_neg} negative DDIs resolve")
 
         if args.metadata is not None and split not in TRAINING_SPLITS:
-            n = check(f"{split} metadata", check_metadata, args.metadata, pairs, labels)
+            n = check(f"{split} metadata", check_metadata, args.metadata, pairs, labels, masked)
             if n is not None:
                 log(f"{split}: metadata row for all {n} DDIs")
 

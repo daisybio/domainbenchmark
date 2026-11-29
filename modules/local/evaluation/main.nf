@@ -116,11 +116,13 @@ process EVALUATION {
             ${enrichment_arg} \\
             ${meta.structure_features ? "--structure_features ${meta.structure_features}" : ''} \\
             ${meta.structure_informed ? "--structure_informed_features ${meta.structure_informed}" : ''} \\
+            ${meta.structure_skipped ? "--structure_skipped ${meta.structure_skipped} --structure_masked ${meta.structure_masked}" : ''} \\
             --out_dir evaluation/
         """
 
     stub:
         """
+        # structure_skipped=${meta.structure_skipped ?: ''} structure_masked=${meta.structure_masked ?: ''}
         mkdir -p evaluation
         echo "${meta.id} (${meta.split})" > evaluation/evaluation.html
         """

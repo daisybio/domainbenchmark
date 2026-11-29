@@ -35,7 +35,9 @@ process SASA_CACHE_SHARD {
     container "docker.io/konstantinpelz/domainbenchmark-general:1.0.2"
 
     input:
-        path(db_dirs, stageAs: 'db?/*')
+        // The split files with structures only: a split the coverage guard
+        // masked has none, and the SASA build fails on such a split.
+        path(db_files, stageAs: 'db?/*')
         path(structures, stageAs: 'structures.h5')
         each shard_id
 
@@ -45,7 +47,7 @@ process SASA_CACHE_SHARD {
     script:
         """
         build_sasa_cache.py \\
-            --db db*/*/*.sqlite3 \\
+            --db db*/*.sqlite3 \\
             --struct structures.h5 \\
             --out sasa_cache.shard_${shard_id}.h5 \\
             --procs ${task.cpus} \\
@@ -151,7 +153,10 @@ workflow FEATURE_EXTRACTION {
         per_task = db_ch
             .combine(feature_ch)
             .flatMap { db_meta, db_path, feat ->
-                [db_meta.splits ?: ['test'], feat.seeds].combinations().collect { ds, seed ->
+                // A structure feature runs only on the splits that keep
+                // structures (db_meta.structure_splits, see structurePlan()).
+                def splits = feat.structure ? db_meta.structure_splits : (db_meta.splits ?: ['test'])
+                [splits, feat.seeds].combinations().collect { ds, seed ->
                     def m = [
                         id       : "${db_meta.id}_${feat.name}_${ds}",
                         db       : db_meta.id,
@@ -173,7 +178,8 @@ workflow FEATURE_EXTRACTION {
         // value every structure task combines with.
         sasa_cache = MERGE_SASA_CACHE(
             SASA_CACHE_SHARD(
-                sasa_db_ch.map { _meta, db_path -> db_path }.collect(sort: true),
+                sasa_db_ch.flatMap { meta, db_path -> meta.structure_splits.collect { db_path / "${it}.sqlite3" } }
+                    .collect(sort: true),
                 structures,
                 (0..<params.sasa_cache_shards).toList()
             ).shard.collect(sort: true)

@@ -1040,3 +1040,11 @@ def test_cross_source_blocks_through_combine(monkeypatch, tmp_path, order):
                      f"combined_cross_source_auc_{second}", f"combined_cross_source_ci_{second}"]
     assert not list((combined / "multiqc_json").glob("combined_score_by_source*"))
     assert (combined / "multiqc_json" / f"combined_cross_source_ci_{first}_mqc.json").exists()
+
+
+def test_structure_skipped_note():
+    """The AUC/AP table says why the structure combos are missing (and nothing otherwise)."""
+    assert eval_multiqc.structure_skipped_note(None, None) == ""
+    split = eval_multiqc.structure_skipped_note("split", "test_realistic")
+    assert "not scored on this test set" in split and "test_realistic" in split and "masked_all" in split
+    assert "not run for this database" in eval_multiqc.structure_skipped_note("database", "train,validation")
