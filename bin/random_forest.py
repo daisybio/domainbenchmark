@@ -79,8 +79,12 @@ def _oversample_index(y, groups, seed):
     return index[rng.permutation(len(index))]
 
 
-def _load_train_with_balance(args, balance_method: str, seed: int):
-    """Load training arrays under one of the three balance strategies."""
+def _load_train_with_balance(args, balance_method: str, seed: int, return_groups: bool = False):
+    """Load training arrays under one of the three balance strategies.
+
+    With `return_groups`, also the per-row canonical DDI id (`ddi_row_groups`),
+    following the oversampling index.
+    """
     if balance_method not in BALANCE_METHODS:
         raise ValueError(f"Unknown balance_method: {balance_method}")
     downsample = balance_method == "downsample"
@@ -93,12 +97,15 @@ def _load_train_with_balance(args, balance_method: str, seed: int):
         return_ddi_pairs=True,
         seed=seed,
     )
+    groups = ddi_row_groups(ddi_pairs)
     if balance_method == "oversample":
-        index = _oversample_index(y_train, ddi_row_groups(ddi_pairs), seed)
+        index = _oversample_index(y_train, groups, seed)
         # Drop the cache's reference too, or the un-oversampled block stays
         # alive next to the oversampled one for the whole search.
         clear_load_cache()
-        x_train, y_train = x_train[index], y_train[index]
+        x_train, y_train, groups = x_train[index], y_train[index], groups[index]
+    if return_groups:
+        return x_train, y_train, groups
     return x_train, y_train
 
 

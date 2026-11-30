@@ -27,7 +27,7 @@ import time
 
 import numpy as np
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.model_selection import ParameterSampler
+from sklearn.model_selection import ParameterSampler, StratifiedGroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -55,6 +55,18 @@ def candidate_grids(hyperparameters):
     return grids
 
 
+def calibration_folds(y, groups, n_splits=5):
+    """Platt-scaling folds that never split a DDI.
+
+    One DDI is many training rows (every instance pair, both orientations).
+    Row-level folds put rows of one DDI on both sides, so the sigmoid was fitted
+    on decision values for DDIs the SVC had already seen, i.e. overconfident.
+    Unshuffled StratifiedGroupKFold keeps the folds seed-free, like the
+    StratifiedKFold it replaces.
+    """
+    return list(StratifiedGroupKFold(n_splits).split(np.zeros(len(y)), y, groups))
+
+
 class SVMTrainer(DDIModelTrainer):
     MODEL_NAME = "SVM"
     MODEL_FILE = "SVM.pkl"
@@ -66,7 +78,7 @@ class SVMTrainer(DDIModelTrainer):
     def _pre_train_hook(self, args):
         self._use_gpu = probe_cuda(args.allow_cpu, "svm", _cupy_smoke_test)
 
-    def _new_model(self, params, calibrated=True):
+    def _new_model(self, params, cv=None):
         if self._use_gpu:
             from cuml.svm import SVC
         else:
@@ -74,19 +86,21 @@ class SVMTrainer(DDIModelTrainer):
         # class_weight='balanced' (kept from the original port) corrects the
         # imbalance when balance_method='none' and is a no-op on a balanced set.
         svc = SVC(**params, class_weight="balanced", random_state=self._seed)
-        if not calibrated:
+        if cv is None:
             # Screening only: one SVC fit, ranked by its decision values.
             return make_pipeline(StandardScaler(), svc)
         # Platt scaling on 5-fold cross-validated decision values, then a refit
         # on all rows: what SVC(probability=True) did. cuML 26.10 removed that
-        # flag and scikit-learn 1.9 deprecates it, both pointing here. The
-        # default cv (unshuffled StratifiedKFold) keeps it seed-free.
+        # flag and scikit-learn 1.9 deprecates it, both pointing here. `cv` is
+        # `calibration_folds`, grouped by DDI.
         return make_pipeline(
-            StandardScaler(), CalibratedClassifierCV(svc, method="sigmoid", ensemble=False)
+            StandardScaler(), CalibratedClassifierCV(svc, method="sigmoid", cv=cv, ensemble=False)
         )
 
-    def _fit(self, params, x, y, calibrated=True):
-        model = self._new_model(params, calibrated)
+    def _fit(self, params, x, y, groups=None):
+        """Calibrated fit when `groups` (per-row DDI ids) is given, else screening fit."""
+        cv = None if groups is None else calibration_folds(y, groups)
+        model = self._new_model(params, cv)
         try:
             model.fit(np.asarray(x, dtype=np.float32), np.asarray(y, dtype=np.int32))
         except RuntimeError as exc:
@@ -122,7 +136,7 @@ class SVMTrainer(DDIModelTrainer):
         return ["balance_method"]
 
     def _load_train_data(self, args, balance_method, seed):
-        return _load_train_with_balance(args, balance_method, seed)
+        return _load_train_with_balance(args, balance_method, seed, return_groups=True)
 
     # Rows per predict_proba / decision_function call: cuML copies its whole
     # input onto the device. The scaler and the SVC score each row
@@ -181,7 +195,7 @@ class SVMTrainer(DDIModelTrainer):
         `candidate_grids`. Ties go to the earlier candidate at both stages: the
         shortlist is a stable sort, and it is calibrated in candidate order.
         """
-        x_train, y_train = load_train()
+        x_train, y_train, groups = load_train()
         candidates = list(ParameterSampler(
             candidate_grids(hyperparameters), n_iter, random_state=self._seed
         ))
@@ -192,7 +206,7 @@ class SVMTrainer(DDIModelTrainer):
         raw_scores = []
         for i, params in enumerate(candidates, 1):
             started = time.monotonic()
-            model = self._fit(params, x_train, y_train, calibrated=False)
+            model = self._fit(params, x_train, y_train)
             score = opt_scorer.score(self._decision_scores(model, x_opt))
             print(
                 f"[screen] {i}/{len(candidates)} {describe(params)}; raw DDI-AP={score:.6f}; "
@@ -211,7 +225,7 @@ class SVMTrainer(DDIModelTrainer):
         for i in shortlist:
             params = candidates[i]
             started = time.monotonic()
-            model = self._fit(params, x_train, y_train)
+            model = self._fit(params, x_train, y_train, groups)
             score = opt_scorer.score(self._predict_proba(model, x_opt))
             print(
                 f"[CV] {i + 1}/{len(candidates)} {describe(params)}; DDI-AP={score:.6f}; "
@@ -224,7 +238,7 @@ class SVMTrainer(DDIModelTrainer):
             del model
             self._release()
 
-        del x_train, y_train
+        del x_train, y_train, groups
         gc.collect()
         return best_params, best_score
 

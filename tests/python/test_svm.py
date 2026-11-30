@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[2]
 BIN = REPO / "bin"
 sys.path.insert(0, str(BIN))
 
-from svm import candidate_grids  # noqa: E402
+from svm import calibration_folds, candidate_grids  # noqa: E402
 
 SPLITS = ("train", "validation", "test_balanced", "test_realistic")
 N_DOMAINS = 24
@@ -219,3 +219,21 @@ def test_keep_if_best_matches_train_selection():
     with pytest.raises(RuntimeError):
         t._kept_winner(c)
     assert t._kept_winner(b) == "model-b"
+
+
+def test_calibration_folds_never_split_a_ddi():
+    """Every row of a DDI (instance pairs, both orientations) is in one fold."""
+    from machine_learning import ddi_row_groups
+    rng = np.random.default_rng(0)
+    pairs, y = [], []
+    for k in range(40):
+        a, b = f"PF{k:05d}", f"PF{k + 100:05d}"
+        for _ in range(rng.integers(1, 6)):
+            pairs += [(a, b), (b, a)]
+            y += [k % 2] * 2
+    groups = ddi_row_groups(pairs)
+    folds = calibration_folds(np.array(y), groups)
+    assert len(folds) == 5
+    for train, test in folds:
+        assert not set(groups[train]) & set(groups[test])
+    assert sorted(np.concatenate([t for _, t in folds])) == list(range(len(y)))
