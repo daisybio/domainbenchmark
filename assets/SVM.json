@@ -4,13 +4,13 @@
     "data": [],
     "jobs": 1,
     "search_parameters": {
-        "models_to_evaluate": 24,
+        "models_to_evaluate": 9,
         "balance_positive_and_negative_interactions_opt_set": false
     },
     "model_parameters": {
-        "balance_method": ["none", "downsample"],
+        "balance_method": ["downsample"],
         "C": [0.1, 1.0, 10.0],
-        "kernel": ["linear", "rbf"],
+        "kernel": ["rbf"],
         "gamma": ["scale", 0.001, 0.01]
     }
 }

@@ -194,3 +194,28 @@ def test_retrain_with_other_test_features_keeps_thresholds(runs, tmp_path):
     new = json.loads((out / "model" / "model_parameters.json").read_text())
     assert new["thresholds"] == orig["thresholds"]
     assert new["selection"] == orig["selection"]
+
+
+def test_saved_model_is_the_calibrated_search_winner(runs):
+    """No refit: the pickled model carries the selected parameters, calibrated."""
+    params = json.loads((runs[0] / "model" / "model_parameters.json").read_text())
+    with (runs[0] / "model" / "SVM.pkl").open("rb") as f:
+        model = pickle.load(f)
+    calibrated = model.steps[1][1]
+    assert type(calibrated).__name__ == "CalibratedClassifierCV"
+    svc = calibrated.estimator.get_params()
+    for key, value in params["model_parameters"].items():
+        assert svc[key] == value
+
+
+def test_keep_if_best_matches_train_selection():
+    """First maximum wins, NaN never kept, and only the selected dict is handed back."""
+    from svm import SVMTrainer
+    t = SVMTrainer()
+    a, b, c = {"C": 1}, {"C": 2}, {"C": 3}
+    t._keep_if_best(float("nan"), a, "nan-model")
+    t._keep_if_best(0.5, b, "model-b")
+    t._keep_if_best(0.5, c, "model-c")     # tie: the earlier one stays
+    with pytest.raises(RuntimeError):
+        t._kept_winner(c)
+    assert t._kept_winner(b) == "model-b"

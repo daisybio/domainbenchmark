@@ -1113,6 +1113,34 @@ class DDIModelTrainer(ABC):
         training (the NN's early stopping). Ignore it otherwise.
         """
 
+    # The search's winning model, for trainers whose refit would only repeat
+    # that fit: same training block, same parameters, same seed (RF, SVM). Set
+    # by `_keep_if_best`, read by `_kept_winner`.
+    _winner = None
+
+    def _keep_if_best(self, score, params, model) -> None:
+        """Keep `model` if it beats every candidate kept so far, in any balance method.
+
+        Strictly greater, so the first candidate holding the maximum stays --
+        the same one `train` picks: `_search` returns the first maximum of its
+        balance method, and `train`'s stable sort keeps balance methods in
+        config order on a tie. A NaN score never replaces anything.
+        """
+        if np.isfinite(score) and (self._winner is None or score > self._winner[0]):
+            self._winner = (score, params, model)
+
+    def _kept_winner(self, best_params):
+        """The search's fitted winner, instead of training it a second time."""
+        if self._winner is None or self._winner[1] is not best_params:
+            raise RuntimeError(
+                f"[{self.MODEL_NAME}] the kept search winner "
+                f"({None if self._winner is None else self._winner[1]}) is not "
+                f"the selected candidate ({best_params})"
+            )
+        model = self._winner[2]
+        self._winner = None
+        return model
+
     @abstractmethod
     def _save_model(self, classifier, model_path: Path):
         """Serialize the trained model to disk."""

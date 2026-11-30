@@ -249,6 +249,7 @@ class RandomForestTrainer(DDIModelTrainer):
             )
             if score > best_score:
                 best_score, best_params = score, params
+            self._keep_if_best(score, params, classifier)
             del classifier
             gc.collect()
 
@@ -257,22 +258,12 @@ class RandomForestTrainer(DDIModelTrainer):
         return best_params, best_score
 
     def _refit(self, best_params, best_balance, args, config, num_features, load_opt):
-        rf_class = self._rf_class()
-        x_train, y_train = self._load_train_data(
-            args, best_balance, args.seed
-        )
-        classifier = rf_class(
-            **best_params, random_state=self._seed, **self._rf_extra_kwargs()
-        )
-        print("Refitting best parameter model on training data...")
-        x_f32 = np.asarray(x_train, dtype=np.float32)
-        y_i32 = np.asarray(y_train, dtype=np.int32)
-        del x_train, y_train
-        gc.collect()
-        classifier.fit(x_f32, y_i32)
-        del x_f32, y_i32
-        gc.collect()
-        return classifier
+        # The search already fitted this exact forest: same training block,
+        # parameters, random_state and n_streams=1 / n_jobs=1, both of which
+        # make the fit reproducible (cuML verified bitwise). Refitting only
+        # repeated the most expensive candidate.
+        print("Using the search's fitted winner as the final model (no refit).")
+        return self._kept_winner(best_params)
 
     def _save_model(self, classifier, model_path):
         with model_path.open("wb") as f:

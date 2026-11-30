@@ -1,11 +1,12 @@
 #!/usr/bin/env python
 """SVM DDI prediction model (cuML GPU-accelerated; scikit-learn under --allow_cpu).
 
-Structured exactly like random_forest.py: an explicit search loop ranked by
-DDI-level AP, the same three balance methods, the same probe_cuda contract.
+Structured like random_forest.py: an explicit search loop ranked by DDI-level
+AP, the same balance methods, the same probe_cuda contract. The search screens
+every candidate with one uncalibrated SVC fit and calibrates only a shortlist
+(see `SVMTrainer._search`); the calibrated winner is the final model, not refit.
 The model is a `Pipeline(StandardScaler, CalibratedClassifierCV(SVC))`: an SVM is scale-sensitive, the
-scaler is fitted on exactly the rows each fit trains on (every grid candidate
-and the refit), and it is pickled with the SVC, so prediction -- including
+scaler is fitted on exactly the rows each fit trains on, and it is pickled with the SVC, so prediction -- including
 --predict-only -- standardises with the training statistics. StandardScaler
 gives zero-variance columns scale 1.0, so they stay finite.
 
@@ -65,7 +66,7 @@ class SVMTrainer(DDIModelTrainer):
     def _pre_train_hook(self, args):
         self._use_gpu = probe_cuda(args.allow_cpu, "svm", _cupy_smoke_test)
 
-    def _new_model(self, params):
+    def _new_model(self, params, calibrated=True):
         if self._use_gpu:
             from cuml.svm import SVC
         else:
@@ -73,6 +74,9 @@ class SVMTrainer(DDIModelTrainer):
         # class_weight='balanced' (kept from the original port) corrects the
         # imbalance when balance_method='none' and is a no-op on a balanced set.
         svc = SVC(**params, class_weight="balanced", random_state=self._seed)
+        if not calibrated:
+            # Screening only: one SVC fit, ranked by its decision values.
+            return make_pipeline(StandardScaler(), svc)
         # Platt scaling on 5-fold cross-validated decision values, then a refit
         # on all rows: what SVC(probability=True) did. cuML 26.10 removed that
         # flag and scikit-learn 1.9 deprecates it, both pointing here. The
@@ -81,8 +85,8 @@ class SVMTrainer(DDIModelTrainer):
             StandardScaler(), CalibratedClassifierCV(svc, method="sigmoid", ensemble=False)
         )
 
-    def _fit(self, params, x, y):
-        model = self._new_model(params)
+    def _fit(self, params, x, y, calibrated=True):
+        model = self._new_model(params, calibrated)
         try:
             model.fit(np.asarray(x, dtype=np.float32), np.asarray(y, dtype=np.int32))
         except RuntimeError as exc:
@@ -120,46 +124,103 @@ class SVMTrainer(DDIModelTrainer):
     def _load_train_data(self, args, balance_method, seed):
         return _load_train_with_balance(args, balance_method, seed)
 
-    # Rows per predict_proba call: cuML copies its whole input onto the device.
-    # The scaler and the SVC score each row independently, so chunking does not
-    # change the scores.
+    # Rows per predict_proba / decision_function call: cuML copies its whole
+    # input onto the device. The scaler and the SVC score each row
+    # independently, so chunking does not change the scores.
     _PREDICT_CHUNK_ROWS = 65536
+
+    def _chunked(self, score_rows, x):
+        out = np.empty(len(x), dtype=np.float64)
+        for start in range(0, len(x), self._PREDICT_CHUNK_ROWS):
+            stop = min(start + self._PREDICT_CHUNK_ROWS, len(x))
+            out[start:stop] = score_rows(np.asarray(x[start:stop], dtype=np.float32))
+        return out
 
     def _predict_proba(self, classifier, x):
         check_positive_column(classifier)
-        out =np.empty(len(x), dtype=np.float64)
-        for start in range(0, len(x), self._PREDICT_CHUNK_ROWS):
-            stop = min(start + self._PREDICT_CHUNK_ROWS, len(x))
-            out[start:stop] = classifier.predict_proba(
-                np.asarray(x[start:stop], dtype=np.float32)
-            )[:, 1]
-        return out
+        return self._chunked(lambda rows: classifier.predict_proba(rows)[:, 1], x)
+
+    def _decision_scores(self, model, x):
+        """Uncalibrated SVC decision values, oriented so larger means class 1.
+
+        The sign convention (positive = classes_[1]) is scikit-learn's and is
+        checked here against the model's own `predict` rather than assumed for
+        cuML: a flipped sign would rank every candidate upside down without
+        any error.
+        """
+        check_positive_column(model)
+        scores = self._chunked(lambda rows: np.asarray(model.decision_function(rows)).ravel(), x)
+        labels = self._chunked(lambda rows: np.asarray(model.predict(rows)).ravel(), x)
+        decided = scores != 0
+        agree = np.mean((scores[decided] > 0) == (labels[decided] == 1)) if decided.any() else 1.0
+        if agree < 0.99:
+            raise RuntimeError(
+                f"[svm] decision_function > 0 agrees with predict() == 1 on only "
+                f"{agree:.1%} of validation rows: the sign convention is not "
+                "scikit-learn's, so raw-score screening would rank candidates wrongly."
+            )
+        return scores
+
+    # Candidates per balance method that get the full calibrated fit.
+    _CALIBRATION_SHORTLIST = 3
 
     def _search(self, hyperparameters, n_iter, load_train, x_opt, y_opt, opt_scorer, config, num_features):
-        """Explicit randomised search; see RandomForestTrainer._search.
+        """Randomised search in two stages; otherwise as RandomForestTrainer._search.
+
+        A calibrated candidate costs six SVC fits (five CV folds for Platt
+        scaling plus the final one), so every candidate is first screened with
+        one uncalibrated fit, ranked by the DDI-level AP of its decision values.
+        Platt scaling is monotone per row, but the DDI score is a *mean* over
+        instance rows, and the mean of sigmoids can order two DDIs differently
+        from the mean of raw values. So the top `_CALIBRATION_SHORTLIST` are
+        then fitted calibrated and selected by calibrated DDI-level AP, the same
+        criterion as before. The screen only decides which candidates reach that
+        comparison.
 
         Candidates come from `ParameterSampler(..., random_state=seed)` over
-        `candidate_grids`, so their set and order are a function of the config
-        and the seed. Each is scored by `opt_scorer` (DDI-level AP); the first
-        holding the maximum wins.
+        `candidate_grids`. Ties go to the earlier candidate at both stages: the
+        shortlist is a stable sort, and it is calibrated in candidate order.
         """
         x_train, y_train = load_train()
-        best_params, best_score = None, -np.inf
         candidates = list(ParameterSampler(
             candidate_grids(hyperparameters), n_iter, random_state=self._seed
         ))
+
+        def describe(params):
+            return ", ".join(f"{k}={params[k]}" for k in sorted(params))
+
+        raw_scores = []
         for i, params in enumerate(candidates, 1):
+            started = time.monotonic()
+            model = self._fit(params, x_train, y_train, calibrated=False)
+            score = opt_scorer.score(self._decision_scores(model, x_opt))
+            print(
+                f"[screen] {i}/{len(candidates)} {describe(params)}; raw DDI-AP={score:.6f}; "
+                f"total time={time.monotonic() - started:6.1f}s",
+                flush=True,
+            )
+            # NaN ranks last.
+            raw_scores.append(score if np.isfinite(score) else -np.inf)
+            del model
+            self._release()
+
+        ranked = sorted(range(len(candidates)), key=lambda i: -raw_scores[i])
+        shortlist = sorted(ranked[:self._CALIBRATION_SHORTLIST])
+
+        best_params, best_score = None, -np.inf
+        for i in shortlist:
+            params = candidates[i]
             started = time.monotonic()
             model = self._fit(params, x_train, y_train)
             score = opt_scorer.score(self._predict_proba(model, x_opt))
             print(
-                f"[CV] {i}/{len(candidates)} "
-                + ", ".join(f"{k}={params[k]}" for k in sorted(params))
-                + f"; DDI-AP={score:.6f}; total time={time.monotonic() - started:6.1f}s",
+                f"[CV] {i + 1}/{len(candidates)} {describe(params)}; DDI-AP={score:.6f}; "
+                f"total time={time.monotonic() - started:6.1f}s",
                 flush=True,
             )
             if score > best_score:
                 best_score, best_params = score, params
+            self._keep_if_best(score, params, model)
             del model
             self._release()
 
@@ -168,9 +229,11 @@ class SVMTrainer(DDIModelTrainer):
         return best_params, best_score
 
     def _refit(self, best_params, best_balance, args, config, num_features, load_opt):
-        x_train, y_train = self._load_train_data(args, best_balance, args.seed)
-        print("Refitting best parameter model on training data...")
-        return self._fit(best_params, x_train, y_train)
+        # The calibrated winner of the shortlist was fitted on this same
+        # training block with the same parameters; fitting it again repeated
+        # six SVC fits for an identical model.
+        print("Using the search's calibrated winner as the final model (no refit).")
+        return self._kept_winner(best_params)
 
     def _save_model(self, classifier, model_path):
         with model_path.open("wb") as f:

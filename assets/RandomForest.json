@@ -4,12 +4,12 @@
     "data": [],
     "jobs": 5,
     "search_parameters": {
-        "models_to_evaluate": 200,
+        "models_to_evaluate": 20,
         "balance_positive_and_negative_interactions_opt_set": false
     },
     "model_parameters": {
-        "balance_method": ["none", "downsample", "oversample"],
-        "n_estimators": [100, 200, 500],
+        "balance_method": ["downsample"],
+        "n_estimators": [500],
         "max_depth": [10, 20, 50],
         "min_samples_split": [2, 5, 10],
         "min_samples_leaf": [1, 2, 4],
