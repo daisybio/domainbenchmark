@@ -50,6 +50,7 @@ params {
     ppi_score_cutoff: Integer
     min_embedding_coverage: Float
     sasa_cache_shards: Integer
+    prepare_matrices: Boolean
     allow_cpu_ml: Boolean
     validate_params: Boolean
     monochrome_logs: Boolean

@@ -220,6 +220,12 @@ tasks (NEURAL_NETWORK, RANDOM_FOREST, SVM) to the GPU queue. `keep_work` is
 important: `daisybio.config` sets `cleanup = true`, which deletes the work
 directory on a successful run and makes a later `-resume` start from scratch.
 
+### Shared ML matrices
+
+Use `--prepare_matrices true` to assemble feature rows on a CPU worker before the RF, NN and SVM jobs start. The default loads HDF5 inside each trainer. A preparation task writes one array per split and feature combination in the Nextflow work directory. Downsampled splits have a separate array per seed. Unbalanced splits can be shared across seeds with the same input features. Allow four bytes per feature value plus labels and DDI identifiers on shared scratch. Keep the work directory for `-resume`.
+
+To benchmark selected combinations, `--ml_combos esm3_embeddings,all` runs the ESM3 singleton and the concatenation of the configured non-identity features. The remaining pipeline reports use the same selection.
+
 ### Skipping stages
 
 `--skip` accepts a comma-separated list of feature names or graph-model

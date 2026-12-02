@@ -233,3 +233,26 @@ def test_ddi_scorer_checks_classes():
     with pytest.raises(ValueError, match="not \\[0, 1\\]"):
         scorer(_Est([1, 0]), np.zeros((2, 1)), [1, 0])
     assert scorer(_Est([0, 1]), np.zeros((2, 1)), [1, 0]) == 0.5
+
+
+def test_prepared_split_matches_hdf5_for_each_seed(tmp_path):
+    from prepare_matrices import prepare
+
+    _write_split(tmp_path, [("A", "B", 1), ("A", "C", 0), ("A", "D", 0), ("B", "D", 0)])
+    raw = tmp_path / "features"
+    staged = tmp_path / "staged"
+    ddi = tmp_path / "DDI"
+    seeds = [42, 43]
+    prepare(raw, ddi, staged / "matrices", ["f"], seeds, {"test": ["full", "downsample"]})
+    for balanced in (False, True):
+        for seed in seeds:
+            kwargs = dict(balance_classes=balanced, return_ddi_pairs=True, seed=seed)
+            expected = ml.load_embedding_data(raw, ["f"], ddi, "test", **kwargs)
+            actual = ml.load_embedding_data(staged, ["f"], ddi, "test", **kwargs)
+            for original, prepared in zip(expected, actual, strict=True):
+                np.testing.assert_array_equal(original, prepared)
+            assert actual[0].dtype == expected[0].dtype == np.float32
+            assert actual[1].dtype == expected[1].dtype
+    assert {d.name for d in (staged / "matrices/test").iterdir()} == {"full", "seed42", "seed43"}
+    with pytest.raises(ValueError, match="feature order"):
+        ml.load_embedding_data(staged, ["different"], ddi, "test")

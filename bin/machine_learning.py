@@ -13,6 +13,7 @@ import json
 import math
 import random
 import sys
+import time
 
 import h5py
 import numpy as np
@@ -104,6 +105,9 @@ def vocabulary_digest(h5, feature: str):
 
 def feature_digests(features_path: Path, features, dataset: str) -> dict:
     """{feature: vocabulary sha1} of the split's files, vocabulary features only."""
+    prepared = Path(features_path) / "matrices"
+    if prepared.is_dir():
+        return matrix_manifest(prepared, features)["digests"][dataset]
     out = {}
     for feature in features:
         with h5py.File(resolve_feature_file(features_path, feature, dataset), "r") as h5:
@@ -593,21 +597,53 @@ def load_embedding_data(
         bool(return_protein_pairs),
         int(seed),
     )
+    started = time.monotonic()
     if cache_key in _load_cache:
-        # Move-to-end so LRU eviction works.
-        _load_cache.move_to_end(cache_key)
-        x, y, result_ddi_pairs, result_protein_pairs = _load_cache[cache_key]
-        if return_ddi_pairs:
+        x, y, ddi_pairs, protein_pairs = _load_cache[cache_key]
+        source = "cache"
+    else:
+        while len(_load_cache) >= _LOAD_CACHE_MAX:
+            _load_cache.popitem(last=False)
+        prepared = Path(features_path) / "matrices"
+        if prepared.is_dir():
+            matrix_manifest(prepared, features)
             if return_protein_pairs:
-                return x, y, result_ddi_pairs, result_protein_pairs
-            return x, y, result_ddi_pairs
-        if return_protein_pairs:
-            return x, y, result_protein_pairs
-        return x, y
-    # A miss: make room *before* building the replacement (see _LOAD_CACHE_MAX).
-    while len(_load_cache) >= _LOAD_CACHE_MAX:
-        _load_cache.popitem(last=False)
+                raise ValueError("Prepared model matrices contain DDI identifiers only")
+            directory = matrix_directory(prepared, dataset, balance_classes, seed)
+            x, y, ddi_pairs = (np.load(directory / name, allow_pickle=False)
+                               for name in ("X.npy", "y.npy", "ddi_pairs.npy"))
+            if x.ndim != 2 or x.dtype != np.float32 or y.shape != (len(x),) or ddi_pairs.shape != (len(x), 2):
+                raise ValueError(f"Inconsistent model matrix or row metadata in {directory}")
+            protein_pairs = None
+            source = "prepared"
+        else:
+            x, y, ddi_pairs, protein_pairs = _assemble_embedding_data(
+                features_path, features, ddi_path, dataset, balance_classes, return_protein_pairs, seed
+            )
+            source = "hdf5"
+        _load_cache[cache_key] = x, y, ddi_pairs, protein_pairs
+    print(f"[timing] input split={dataset} source={source} seconds={time.monotonic() - started:.3f}", flush=True)
+    if return_ddi_pairs and return_protein_pairs:
+        return x, y, ddi_pairs, protein_pairs
+    if return_ddi_pairs:
+        return x, y, ddi_pairs
+    if return_protein_pairs:
+        return x, y, protein_pairs
+    return x, y
 
+
+def matrix_directory(root, dataset, balanced, seed):
+    return root / dataset / (f"seed{seed}" if balanced else "full")
+
+
+def matrix_manifest(root, features):
+    manifest = json.loads((root / "manifest.json").read_text())
+    if manifest["features"] != list(features):
+        raise ValueError(f"Prepared feature order {manifest['features']} differs from {features}")
+    return manifest
+
+
+def _assemble_embedding_data(features_path, features, ddi_path, dataset, balance_classes, return_protein_pairs, seed):
     ddi_csv_path = ddi_path / f"{dataset}.csv"
     feature_paths = [
         resolve_feature_file(features_path, feature, dataset) for feature in features
@@ -936,17 +972,7 @@ def load_embedding_data(
                     result_protein_pairs.append([instance_a, instance_b])
                 at += 1
 
-    _load_cache[cache_key] = (x, y, result_ddi_pairs, result_protein_pairs)
-    if return_ddi_pairs:
-        if return_protein_pairs:
-            return x, y, result_ddi_pairs, result_protein_pairs
-        else:
-            return x, y, result_ddi_pairs
-    else:
-        if return_protein_pairs:
-            return x, y, result_protein_pairs
-        else:
-            return x, y
+    return x, y, result_ddi_pairs, result_protein_pairs
 
 
 # How far a canonical DDI got through resolution; the max over its two
@@ -1212,7 +1238,9 @@ class DDIModelTrainer(ABC):
             print(f"[{self.MODEL_NAME}] run_id={args.run_id}")
 
         if not args.predict_only:
+            started = time.monotonic()
             classifier = self.train(args)
+            print(f"[timing] training_including_inputs_and_save seconds={time.monotonic() - started:.3f}", flush=True)
             model_json_path = args.out_model_dir / "model_parameters.json"
         else:
             model_path = args.model_dir / self.MODEL_FILE
@@ -1266,7 +1294,9 @@ class DDIModelTrainer(ABC):
                 f"Number of positive samples: {np.sum(y_test == 1)}, Number of negative samples: {np.sum(y_test == 0)}"
             )
 
+            started = time.monotonic()
             y_test_pred_proba = self._predict_proba(classifier, x_test)
+            print(f"[timing] prediction split={test_split} seconds={time.monotonic() - started:.3f}", flush=True)
 
             predictions_df = _aggregate_to_ddi_level(ddi_pairs, y_test, y_test_pred_proba)
             proba = predictions_df["predicted_probability"].values
@@ -1348,6 +1378,7 @@ class DDIModelTrainer(ABC):
             print(f"[grid] balance_method={balance_method}")
             # Passed as a callable, not as arrays: see `_search`. Keeping the
             # train block out of this frame is what lets the search free it.
+            started = time.monotonic()
             best_params, best_score = self._search(
                 hparams_filtered,
                 n_iter,
@@ -1358,6 +1389,7 @@ class DDIModelTrainer(ABC):
                 config,
                 num_features,
             )
+            print(f"[timing] search_including_train_input seconds={time.monotonic() - started:.3f}", flush=True)
             print(f"[grid] balance_method={balance_method}: best DDI-level AP={best_score}")
             # A search where nothing scored finite returns no usable winner; the
             # RF loop used to hand back None and die later on `**None`.

@@ -6,7 +6,7 @@
     "device": "auto",
     "jobs": 5,
     "search_parameters": {
-        "models_to_evaluate": 100,
+        "models_to_evaluate": 60,
         "grid_search_epochs": 100,
         "retrain_epochs": 200,
         "balance_positive_and_negative_interactions_opt_set": false

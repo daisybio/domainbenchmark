@@ -113,6 +113,16 @@
                     "help_text": "All graph models are scored against each other, so they read one cutoff rather than a per-model value. 400 is STRING's 'medium confidence' band and STRING's own default. Raising it shrinks a split's interactome sharply -- at 900, minimal_leakage/test_balanced keeps 2 of its 254 PPIs, which collapses KGIDDI's chi2 stratification into a single union-find cluster and fails the run.",
                     "fa_icon": "fas fa-filter"
                 },
+                "prepare_matrices": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Assemble ML matrices on CPU scratch once per database and feature combination for the enabled trainers."
+                },
+                "ml_combos": {
+                    "type": "string",
+                    "pattern": "^\\w+(,\\w+)*$",
+                    "description": "Run only these generated ML combination IDs, for example esm3_embeddings,all. By default run every combination."
+                },
                 "machine_learning_models": {
                     "type": "string",
                     "default": "neural_network,random_forest,svm",

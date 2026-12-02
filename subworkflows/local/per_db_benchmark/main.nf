@@ -22,6 +22,7 @@
 include { DDI_EXTRACTION                                } from '../../../modules/local/ddi_extraction/main.nf'
 include { PREFLIGHT                                     } from '../../../modules/local/preflight/main.nf'
 include { FEATURE_EXTRACTION                            } from '../../../modules/local/feature_extraction/main.nf'
+include { PREPARE_MATRICES                               } from '../../../modules/local/prepare_matrices/main.nf'
 include { NEURAL_NETWORK                                } from '../../../modules/local/neural_network/main.nf'
 include { RANDOM_FOREST                                 } from '../../../modules/local/random_forest/main.nf'
 include { SVM                                           } from '../../../modules/local/svm/main.nf'
@@ -239,6 +240,13 @@ workflow PER_DB_BENCHMARK {
             error("Feature combo id(s) ${dup_combo_ids.join(', ')} used twice: a feature may not be called 'all' or 'all_seq'.")
         }
 
+        if (params.ml_combos) {
+            def requested = csvToList(params.ml_combos)
+            def unknown = requested - feature_combos*.id
+            if (unknown || !requested) error("Invalid --ml_combos ${params.ml_combos}. Available: ${feature_combos*.id}")
+            feature_combos = feature_combos.findAll { it.id in requested }
+        }
+
         // Splits domainsplit's coverage guard left without any structure
         // (masked_all), per method = database id. A structure combo (one that
         // holds a structure feature) runs only where structurePlan() allows:
@@ -411,26 +419,43 @@ workflow PER_DB_BENCHMARK {
         // ---------------------------------------------------------------
         // One task per (db, combo, seed) whose combo runs in that database;
         // `tests` / the staged split files are the combo's own scope.
-        def model_input = { model, cfg ->
-            ddi_keyed
-                .join(feature_files_per_db)
-                .combine(Channel.fromList(feature_combos.collect { [it] }))
-                .filter { _db_id, meta, _ddi_dir, _files, combo -> combo_scope.call(meta, combo) != null }
-                .combine(Channel.fromList(seeds))
-                .combine(Channel.value(cfg))
-                .map { _db_id, meta, ddi_dir, feature_files, combo, seed, config ->
-                    def scope = combo_scope.call(meta, combo)
-                    def m = [
-                        id      : "${meta.id}_${model}_${combo.id}",
-                        db      : meta.db,
-                        model   : model,
-                        features: combo.features,
-                        combo_id: combo.id,
-                        tests   : scope.tests,
-                        seed    : seed
-                    ]
-                    tuple(m, ddi_dir, comboFiles(feature_files, combo.features, scope.splits, seed), config)
+        combo_inputs = ddi_keyed
+            .join(feature_files_per_db)
+            .combine(Channel.fromList(feature_combos.collect { [it] }))
+            .filter { _db, meta, _ddi, _files, combo -> combo_scope.call(meta, combo) != null }
+            .flatMap { _db, meta, ddi, files, combo ->
+                def scope = combo_scope.call(meta, combo)
+                def batches = combo.features.any { it in seeded_features } ? seeds.collect { [it] } : [seeds]
+                batches.collect { batch ->
+                    def spec = [db: meta.db, combo_id: combo.id, features: combo.features, tests: scope.tests, seeds: batch]
+                    tuple(spec, ddi, comboFiles(files, combo.features, scope.splits, batch[0]))
                 }
+            }
+
+        if (params.prepare_matrices && any_ml) {
+            def configs = [neural_network: ml_config, random_forest: rf_config, svm: svm_config]
+            def train_balances = []
+            def val_balances = []
+            ml_model_names.each { name ->
+                def config = new groovy.json.JsonSlurper().parse(configs[name].toFile())
+                def methods = config.model_parameters.get('balance_method', name == 'neural_network' ? ['downsample'] : ['none'])
+                train_balances.addAll(methods.collect { it == 'downsample' })
+                val_balances << config.search_parameters.balance_positive_and_negative_interactions_opt_set
+            }
+            PREPARE_MATRICES(combo_inputs, train_balances.unique().sort(), val_balances.unique().sort())
+            training_inputs = PREPARE_MATRICES.out.data
+        } else {
+            training_inputs = combo_inputs
+        }
+
+        def model_input = { model, cfg ->
+            training_inputs.flatMap { spec, ddi, files ->
+                spec.seeds.collect { seed ->
+                    def m = [id: "${spec.db}_${model}_${spec.combo_id}", db: spec.db, model: model,
+                             features: spec.features, combo_id: spec.combo_id, tests: spec.tests, seed: seed]
+                    tuple(m, ddi, files, cfg)
+                }
+            }
         }
         NEURAL_NETWORK(nn_enabled ? model_input.call('neural_network', ml_config) : Channel.empty())
         RANDOM_FOREST(rf_enabled ? model_input.call('random_forest', rf_config) : Channel.empty())
