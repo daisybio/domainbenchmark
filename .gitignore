@@ -215,7 +215,10 @@ run_eval_multiqc_single.sh
 .code-review-graph/
 
 # Claude
-.claude/
+.claude/*
+!.claude/skills/
+!.claude/rules/
+!.claude/settings.json
 .mcp.json
 
 # nf-test working directory.
@@ -223,3 +226,6 @@ run_eval_multiqc_single.sh
 
 # Local AI review handoff; keep out of commits.
 /CodexReview.md
+.claude/.cache/
+.claude/settings.local.json
+mutants/

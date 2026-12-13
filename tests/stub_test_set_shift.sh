@@ -20,8 +20,11 @@ for split in ("test_uniform_1_1", "test_uniform_1_10"):
     with sqlite3.connect(f"data/databases/random/{split}.sqlite3") as con:
         con.execute("UPDATE ddi_split_membership SET split = ?", (split,))
 EOF
+sed -e 's/\ttest_balanced\t/\ttest_uniform_1_1\t/' -e 's/\ttest_realistic\t/\ttest_uniform_1_10\t/' \
+    "$repo/tests/data/reports/structure_coverage_balance.tsv" > data/structure_coverage_balance.tsv
 args=(-profile test -stub-run -ansi-log false --input data/databases
-      --structures "$repo/tests/data/structures/structures.h5")
+      --structures "$repo/tests/data/structures/structures.h5"
+      --structure_coverage data/structure_coverage_balance.tsv)
 nextflow run "$repo" "${args[@]}" --outdir one -with-trace one.tsv > run1.log
 nextflow run "$repo" "${args[@]}" --outdir two -with-trace two.tsv --seeds 42,43 -resume > run2.log
 python3 - <<'EOF'
