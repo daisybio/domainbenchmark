@@ -99,7 +99,7 @@ To further assist in reproducibility, you can use share and reuse [parameter fil
 ### Several training seeds
 
 `--seeds 42,43,44` (default `42`) trains every ML model once per seed; the
-first seed listed is the primary seed (graph models, enrichment, curves,
+first seed listed is the primary seed (enrichment, curves,
 by-source accuracy and pairwise tests use it alone). The reports show the mean
 over seeds with SD, a per-seed table and an order-agreement table; see the
 README's "Several seeds" section. In a params file, quote the list:

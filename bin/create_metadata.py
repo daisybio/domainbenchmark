@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from eval_enrichment import analyse, complete_cases, feature_columns, table_sd
-from load_data_gm import canonical_pair
+from load_data import canonical_pair
 
 DOMAIN_ID_COLS = {"instance_id", "pfam_id", "uniprot_id"}
 DDI_ID_COLS = {

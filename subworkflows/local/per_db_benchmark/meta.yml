@@ -9,7 +9,6 @@ components:
   - feature/extraction
   - machine/learning
   - random/forest
-  - graph/model
   - evaluation
 input:
   - db_ch:

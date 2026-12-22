@@ -6,7 +6,7 @@ so a database that would crash EVALUATION or ENRICHMENT fails in minutes rather
 than after ~15 h of training. Every check calls the function the late stage
 itself calls, so the two cannot diverge:
 
-  ppi        load_data_gm.load_ppi on every split (EVALUATION always calls it)
+  ppi        load_data.load_ppi on every split (EVALUATION always calls it)
   combos     every feature combo resolves >= 1 membership instance pair on every
              split; train/validation hold both classes at DDI level (a
              single-class test split only warns). Key presence only: finiteness
@@ -35,7 +35,7 @@ from pathlib import Path
 import h5py
 import pandas as pd
 
-import load_data_gm
+import load_data
 import verify_embeddings
 from features import embeddings, structure_utils
 
@@ -189,7 +189,7 @@ def check_metadata(metadata_dir, pairs, labels, structure_masked=False):
     )
     # METADATA's observed fit needs one; identifier-only files pass the join.
     eval_enrichment.feature_columns(table)
-    canon = {load_data_gm.canonical_pair(a, b) + (y,) for a, b, y in
+    canon = {load_data.canonical_pair(a, b) + (y,) for a, b, y in
              zip(instances.domain_1, instances.domain_2, instances.interaction)}
     pred = pd.DataFrame(sorted(canon), columns=["domain_a", "domain_b", "true_interaction"])
     eval_enrichment.join_predictions(pred, table)
@@ -238,7 +238,7 @@ def main(argv=None):
 
     for split in splits:
         db = args.db_dir / f"{split}.sqlite3"
-        ppi = check(f"{split} ppi", load_data_gm.load_ppi, db)
+        ppi = check(f"{split} ppi", load_data.load_ppi, db)
         if ppi is not None:
             log(f"{split}: {len(ppi)} PPIs, score numeric")
 

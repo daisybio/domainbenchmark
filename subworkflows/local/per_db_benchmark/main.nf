@@ -7,7 +7,7 @@
             ↓
         FEATURE_EXTRACTION  (scatter (db × feature × split))
             ↓
-        NEURAL_NETWORK + RANDOM_FOREST + GRAPH_MODEL    (per db × combo / model)
+        NEURAL_NETWORK + RANDOM_FOREST + SVM            (per db × combo)
             ↓                 one predictions_<variant>.parquet per test split
         EVAL_ONE  (scatter — one tiny JSON per prediction)
             ↓
@@ -26,7 +26,6 @@ include { PREPARE_MATRICES                               } from '../../../module
 include { NEURAL_NETWORK                                } from '../../../modules/local/neural_network/main.nf'
 include { RANDOM_FOREST                                 } from '../../../modules/local/random_forest/main.nf'
 include { SVM                                           } from '../../../modules/local/svm/main.nf'
-include { GRAPH_MODEL                                   } from '../../../modules/local/graph_model/main.nf'
 include { DEGREE_BASELINE                               } from '../../../modules/local/degree_baseline/main.nf'
 include { EVAL_ONE; EVALUATION                          } from '../../../modules/local/evaluation/main.nf'
 include { VERIFY_EMBEDDINGS                             } from '../../../modules/local/verify_embeddings/main.nf'
@@ -160,8 +159,8 @@ workflow PER_DB_BENCHMARK {
 
         def skip_features        = csvToList(params.skip)
 
-        // Training seeds; the first is the primary seed (graph models,
-        // enrichment, seed-free feature encoders). Validated at launch.
+        // Training seeds; the first is the primary seed (enrichment,
+        // seed-free feature encoders). Validated at launch.
         def seeds                = parseSeeds(params.seeds)
         def primary_seed         = seeds[0]
         // Encoders that draw from the RNG, i.e. whose output depends on the
@@ -183,10 +182,9 @@ workflow PER_DB_BENCHMARK {
         def svm_enabled          = ml_model_names.contains('svm')
         def any_ml               = nn_enabled || rf_enabled || svm_enabled
 
-        // Features exist only to feed the ML models. With none enabled (a graph-only
-        // run) every FEATURE_EXTRACTION and VERIFY_EMBEDDINGS task would be
-        // wasted, and a samplesheet run without --embeddings would even fail in
-        // embeddingsDir() asking for a directory nothing reads.
+        // Features exist only to feed the ML models. With none enabled, a
+        // samplesheet run without --embeddings would fail in embeddingsDir()
+        // before reaching the "Nothing to benchmark" error below.
         def all_features         = any_ml ? csvToList(params.machine_learning_features) : []
         // Structure features read domainsplit's AF3 complexes. They take part
         // in every combo like any other feature, `_all` included -- so `_all`
@@ -215,9 +213,6 @@ workflow PER_DB_BENCHMARK {
         def published_files      = published_features.collect {
             publishedEmbeddingFile(embeddings_dir, it)
         }
-
-        def all_graph_models     = csvToList(params.graph_models)
-        def graph_model_names    = all_graph_models.findAll { !skip_features.contains(it) }
 
         // One run per feature (singleton) plus two concatenations, each built
         // when it holds >= 2 features. `identity` is a reference (what family
@@ -279,12 +274,12 @@ workflow PER_DB_BENCHMARK {
         def ml_models_for = { meta, variant ->
             feature_combos.count { combo_scope.call(meta, it)?.tests?.containsKey(variant) } * n_ml_models
         }
-        def models_per_variant = feature_combos.size() * n_ml_models + graph_model_names.size()
+        def models_per_variant = feature_combos.size() * n_ml_models
         // The guard counts real models only: the baseline alone is no benchmark.
         if (models_per_variant == 0) {
             error(
-                "Nothing to benchmark: no ML model, feature or graph model is left after " +
-                "--machine_learning_models / --graph_models / --skip."
+                "Nothing to benchmark: no ML model or feature is left after " +
+                "--machine_learning_models / --skip."
             )
         }
 
@@ -462,25 +457,6 @@ workflow PER_DB_BENCHMARK {
         SVM(svm_enabled ? model_input.call('svm', svm_config) : Channel.empty())
 
         // ---------------------------------------------------------------
-        // Graph models
-        // ---------------------------------------------------------------
-        graph_input_ch = db_ch
-            .combine(Channel.from(graph_model_names))
-            .combine(Channel.value(file(params.modeljson)))
-            .map { meta, db_path, model_name, modeljson ->
-                def m = [
-                    id   : "${meta.id}_${model_name}",
-                    db   : meta.id,
-                    model: model_name,
-                    tests: meta.tests,
-                    // Deprecated and off: primary seed only.
-                    seed : primary_seed
-                ]
-                tuple(m, db_path, modeljson)
-            }
-        GRAPH_MODEL(graph_input_ch)
-
-        // ---------------------------------------------------------------
         // Degree baseline (W-15): deg(A) x deg(B) from train's positives, a
         // model-free ranking reference on every test split. Per seed (D-W15-2)
         // so it sits in every seed's EVAL_ONE group like a model; the scores
@@ -515,9 +491,7 @@ workflow PER_DB_BENCHMARK {
         // validation operating points EVAL_ONE reports exist only there. Both
         // emits come from one task with one meta, so the join is exact;
         // failOnMismatch makes a dropped prediction an error rather than a
-        // short EVALUATION group. Graph models write no such file and are not
-        // supported from W-7 on (they are being removed): their 2-element
-        // tuples fail in the flatMap below.
+        // short EVALUATION group.
         def params_file = { m, dir -> tuple(m, dir / 'model_parameters.json') }
         scored_ch = NEURAL_NETWORK.out.predictions
             .join(NEURAL_NETWORK.out.model.map(params_file), failOnMismatch: true, failOnDuplicate: true)
@@ -525,7 +499,6 @@ workflow PER_DB_BENCHMARK {
                 .join(RANDOM_FOREST.out.model.map(params_file), failOnMismatch: true, failOnDuplicate: true))
             .mix(SVM.out.predictions
                 .join(SVM.out.model.map(params_file), failOnMismatch: true, failOnDuplicate: true))
-            .mix(GRAPH_MODEL.out.predictions)
             // Ranking-only: no model_parameters.json to stage.
             .mix(DEGREE_BASELINE.out.predictions.map { m, pred -> tuple(m, pred, []) })
             .flatMap { meta, pred, model_params ->
@@ -606,7 +579,7 @@ workflow PER_DB_BENCHMARK {
                 // A variant no model is scored on (every combo holds a structure
                 // feature and its split is masked) is left out of the report.
                 def scored = meta.tests.findAll { variant, split ->
-                    def n = ml_models_for.call(meta, variant) + graph_model_names.size()
+                    def n = ml_models_for.call(meta, variant)
                     if (n == 0) {
                         log.warn("[structure] ${runLabel(meta.id, variant)}: not evaluated -- every combo holds a " +
                                  "structure feature and split ${split} is masked_all.")
@@ -624,8 +597,8 @@ workflow PER_DB_BENCHMARK {
                     ]
                     def n_ml = ml_models_for.call(meta, variant)
                     def info = [
-                        n_models      : n_ml + graph_model_names.size(),
-                        n_evals       : (n_ml + 1) * seeds.size() + graph_model_names.size(),
+                        n_models      : n_ml,
+                        n_evals       : (n_ml + 1) * seeds.size(),
                         split_masked  : plan.masked.contains(split),
                         masked_splits : plan.masked,
                         // Only when structure features run: why their combos

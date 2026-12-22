@@ -9,8 +9,8 @@ import numpy as np
 # so the same integer names a different domain in the next run and nothing keyed
 # on it can be compared across runs. `domain` is UNIQUE(pfam_id) with
 # `id INTEGER PRIMARY KEY`, so the two are in bijection within a database and
-# the swap loses nothing. DDI_EXTRACTION's CSVs, the graph models
-# (`bin/load_data_gm.py`) and the prediction files all speak Pfam accessions, so
+# the swap loses nothing. DDI_EXTRACTION's CSVs and
+# the prediction files both speak Pfam accessions, so
 # the feature files have to as well or the ML loader resolves nothing.
 #
 # The dataset name inside the group is the *instance*, not the protein:

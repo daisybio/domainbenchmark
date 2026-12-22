@@ -29,7 +29,7 @@ nextflow run "$repo" -c daisybio.config -c "$repo/tests/matrix_trace.config" \
     -profile gpu,apptainer,keep_work -resume "$@" \
     --input "$sheet" --modeljson "$bench/config" --outdir "$bench/$arm" \
     --metadata "$source_run/metadata" --structure_coverage "$source_run/reports/structure_coverage_balance.tsv" \
-    --embeddings "$source_run/embeddings" --seeds 42,43 --graph_models none \
+    --embeddings "$source_run/embeddings" --seeds 42,43 \
     --machine_learning_models neural_network,random_forest,svm \
     --machine_learning_features aacomp,aaencode,protdcal_per_domain,protdcal_interaction,esm3_embeddings,esmc_embeddings,prott5_embeddings \
     --machine_learning_features_structure none --ml_combos esm3_embeddings,all --prepare_matrices "$prepared"

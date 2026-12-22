@@ -6,7 +6,7 @@ Moved verbatim from CLAUDE.md (lines 118-144 of the 2026-12-13 version) when AGE
 
 Every domain is named by its **Pfam accession** (`domain.pfam_id`) throughout: the DDI CSVs, the feature HDF5 group names, the `domain_a`/`domain_b` columns of every `predictions_*.parquet`, and `eval_one.py`'s per-source join.
 
-Every `predictions_*.parquet` is also **canonically ordered** — `domain_a <= domain_b`, one row per DDI. A DDI is undirected, so the emitted orientation should not depend on which one a model's internal iteration produced. `bin/load_data_gm.canonical_pair` is the rule; `machine_learning._aggregate_to_ddi_level` applies the same comparison inline. Plain string comparison is correct here only because a Pfam accession is `PF` + a zero-padded five-digit number, so lexicographic and numeric order coincide — it would not hold for a bare integer id.
+Every `predictions_*.parquet` is also **canonically ordered** — `domain_a <= domain_b`, one row per DDI. A DDI is undirected, so the emitted orientation should not depend on which one a model's internal iteration produced. `bin/load_data.canonical_pair` is the rule; `machine_learning._aggregate_to_ddi_level` applies the same comparison inline. Plain string comparison is correct here only because a Pfam accession is `PF` + a zero-padded five-digit number, so lexicographic and numeric order coincide — it would not hold for a bare integer id.
 
 Instance ids (`domain_protein_map.instance_id`) are domainsplit's `<family>_<accession>_<start>_<end>`, i.e. also stable across runs; only the `'r'||rowid` fallback for a NULL id (`embeddings.INSTANCE_KEY_SQL`) is local to one database file, and a membership pair can never reference one.
 
@@ -14,7 +14,7 @@ On the ML side that canonicalisation also **merges the two orientations**. `load
 
 Not `domain.id`. That is a **per-run surrogate integer**: domainsplit's `SUBSET_SPLIT_DB` copies it verbatim and `PRUNE_UNREPRESENTED_DDIS` deletes without renumbering, so the same integer names a different domain in the next run and a report keyed on it cannot be compared between runs — which is the entire point of the report. `domain` is `UNIQUE(pfam_id)` with `id INTEGER PRIMARY KEY`, so the two are in bijection *within* a database and the swap loses nothing. `DDI_EXTRACTION` fails if any `pfam_id` is NULL, because that would merge unrelated domains into one row rather than error.
 
-This closed a total join failure. The graph models never went through the CSVs — `bin/load_data_gm.py` reads the split database directly and has always joined `domain` for `pfam_id` — while `DDI_EXTRACTION` emitted surrogate ids, so *every* graph-model pair missed `eval_one.py`'s join against `<split>_sources.csv` and the report showed one quiet `unknown` row holding the whole test set. A non-empty unmatched set is now fatal there, naming examples; the surviving `unknown` row means only NULL provenance in the database.
+`eval_one.py` joins the predictions against `<split>_sources.csv` on this key. A non-empty unmatched set is fatal there, naming examples; the surviving `unknown` row means only NULL provenance in the database.
 
 ### Published embeddings
 

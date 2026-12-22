@@ -77,9 +77,8 @@ def _pair_keys(domain_a, domain_b) -> np.ndarray:
     """Order-independent join key for a domain pair (``"12\\t34"``).
 
     Predictions and the source table both come from the same
-    `domain_domain_interaction` rows, so the two columns are already aligned --
-    but graph models rebuild their pair set from an undirected network and may
-    hand back the flipped orientation, so canonicalise rather than trust it.
+    `domain_domain_interaction` rows, so the two columns are already aligned.
+    A DDI is undirected, though, so canonicalise rather than trust the order.
     """
     a = np.asarray(domain_a, dtype=str)
     b = np.asarray(domain_b, dtype=str)
@@ -220,12 +219,7 @@ def _join_sources(df: pd.DataFrame, sources_path: str) -> tuple:
     # sides are built from the same split database's
     # `domain_domain_interaction`, and `_pair_keys` canonicalises the
     # orientation, so a miss means the two sides do not agree on what a domain
-    # is called. That was the standing state of the pipeline until
-    # DDI_EXTRACTION started reporting `pfam_id`: the graph models read the
-    # database directly through `bin/load_data_gm.py` and have always emitted
-    # Pfam accessions, while the CSVs carried `domain.id` surrogates, so *every*
-    # graph-model pair missed and the report showed one quiet `unknown` row
-    # holding the entire test set.
+    # is called (a Pfam accession against a `domain.id` surrogate, say).
     unmatched = merged.loc[merged["source"] == UNMATCHED, "pair"]
     if len(unmatched):
         n_unmatched = int(unmatched.nunique())

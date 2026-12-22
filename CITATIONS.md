@@ -50,10 +50,6 @@
 
   > Hagberg AA, Schult DA, Swart PJ. Exploring network structure, dynamics, and function using NetworkX. Proc 7th Python in Science Conference. 2008;11-15.
 
-- [GOATools](https://github.com/tanghaibao/goatools)
-
-  > Klopfenstein DV, Zhang L, Pedersen BS, et al. GOATOOLS: A Python library for Gene Ontology analyses. Sci Rep. 2018;8:10872. doi: 10.1038/s41598-018-28948-z.
-
 ## Protein language models / embeddings
 
 - [ESM-3](https://www.science.org/doi/10.1126/science.ads0018)
@@ -81,16 +77,6 @@
 - [STRING](https://string-db.org/)
 
   > Szklarczyk D, Kirsch R, Koutrouli M, et al. The STRING database in 2023. Nucleic Acids Res. 2023;51(D1):D638-D646. doi: 10.1093/nar/gkac1000.
-
-## Graph / parsimony models reimplemented in this pipeline
-
-- **KG-IDDI** (`kgiddi`)
-
-  > Sherif AbouSheaisha N, Al-Athamneh A, Bertelli C, et al. Predicting domain-domain interactions using a parsimony approach over knowledge graphs. (Reimplementation; see `bin/kgiddi.py` for the algorithm and inline references.)
-
-- **DDI parsimony** (`ddiparsimony`)
-
-  > Riley R, Lee C, Sabatti C, Eisenberg D. Inferring protein domain interactions from databases of interacting proteins. Genome Biol. 2005;6(10):R89. doi: 10.1186/gb-2005-6-10-r89. (See `bin/ddiparsimony.py`.)
 
 ## Software packaging, distribution and reproducibility
 

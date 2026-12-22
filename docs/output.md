@@ -102,10 +102,6 @@ scored by the same trained model. A database with a single `test.sqlite3`
     `true_interaction`, `predicted_probability` (the integer product). No label
     columns and no model directory: the baseline is ranking-only and appears in
     the AUC/AP rows of the reports only.
-- `<db_name>/graph_models/<model>/`
-  - `model/`: graph-topology exports and the run record.
-  - `predictions_<variant>.parquet`: one file per test split, same
-    `domain_a <= domain_b` convention as the ML ones.
 - `<db_name>/evaluation/<variant>/`
   - The per-(database, test variant) MultiQC report: `ddi_report.html`, its
     `ddi_report_data/`, and the JSON inputs under `multiqc_json/`.

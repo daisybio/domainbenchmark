@@ -38,7 +38,7 @@ from eval_multiqc_functions import (
     split_by_seed,
     variant_of_split,
 )
-from load_data_gm import DEFAULT_PPI_SCORE_CUTOFF
+from load_data import DEFAULT_PPI_SCORE_CUTOFF
 from enrichment_plots import (
     ENRICHMENT_SIDECAR,
     load_inputs as load_enrichment_inputs,
@@ -131,8 +131,8 @@ def _headers(spec, seed_cols=()) -> dict:
 
 PAIRS_NOTE = (
     "Any model can abstain: an ML model drops pairs whose features do not "
-    "resolve, structure-feature combos (`_all` included) score only DDIs with "
-    "an AF3 complex, and graph models score only pairs their network reaches. "
+    "resolve, and structure-feature combos (`_all` included) score only DDIs with "
+    "an AF3 complex. "
     "Models with different Pairs are not scored on the same DDIs."
 )
 
@@ -232,7 +232,7 @@ def parse_arguments():
         type=int,
         default=DEFAULT_PPI_SCORE_CUTOFF,
         help="PPIs scoring below this are left out of the database analysis -- "
-             "pass params.ppi_score_cutoff, the cutoff the graph models use.",
+             "pass params.ppi_score_cutoff.",
     )
     p.add_argument(
         "--enrichment",
@@ -299,9 +299,8 @@ def write_multiqc_json_database_analysis(db_analysis, outdir, db_name) -> None:
             interaction_counts = db_data[f"{interaction_type}_interaction_counts"]
             key = f"{db_type.upper()} - {interaction_type.upper()}"
             if interaction_type == "ppi":
-                # Only PPIs at or above params.ppi_score_cutoff are counted --
-                # the interactome the graph models are given -- and the row
-                # says so, since the split database holds more than that.
+                # Only PPIs at or above params.ppi_score_cutoff are counted,
+                # and the row says so, since the split database holds more than that.
                 key = (
                     f"{db_type.upper()} - PPIs (score \u2265 "
                     f"{db_data['ppi_score_cutoff']})"
@@ -872,7 +871,7 @@ def is_structure_assisted(model, structure_features) -> bool:
     Model names are `<ml_model>_<combo>` (the prediction's parent directory),
     where combo is one feature, `all` or `all_seq` (never structure-assisted:
     it excludes structure features and structure-informed embeddings, and does
-    not end in `_all`); graph models match nothing. `structure_features` here
+    not end in `_all`). `structure_features` here
     holds both kinds (main() joins --structure_features and
     --structure_informed_features).
     """

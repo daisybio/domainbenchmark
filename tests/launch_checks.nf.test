@@ -42,13 +42,13 @@ nextflow_pipeline {
         when {
             params {
                 outdir = "$outputDir"
-                graph_models = true   // what `--graph_models ''` arrives as
+                skip = true   // what `--skip ''` arrives as
             }
         }
 
         then {
             assert workflow.failed
-            assert (workflow.stdout + workflow.stderr).any { it.contains("--graph_models arrived as Boolean") }
+            assert (workflow.stdout + workflow.stderr).any { it.contains("--skip arrived as Boolean") }
         }
     }
 
