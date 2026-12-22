@@ -8,28 +8,63 @@ process EVAL_ONE {
     label 'process_eval_scatter'
 
     conda "${projectDir}/environments/general.yml"
-    container "docker://konstantinpelz/domainbenchmark-general:1.0.0"
+    container "docker.io/konstantinpelz/domainbenchmark-general:1.0.2"
 
     input:
-        tuple val(meta), path(predictions)
+        // model_params: the model's model_parameters.json (validation
+        // operating points), reported beside the realised test rates; [] for
+        // a ranking-only prediction (meta.ranking_only, the degree baseline).
+        // reference: W-10, the same model's 1:1 parquet when this is a 1:k
+        // test set (meta.reference_variant), else [] -- nothing staged.
+        tuple val(meta), path(predictions), path(ddi_dir), path(model_params, stageAs: 'model_parameters.json'), path(reference, stageAs: 'reference/*')
 
     output:
-        tuple val(meta), path("per_model/${meta.model}.json"), emit: metrics
-        path "versions.yml",                                    emit: versions
+        // One per (model, seed): EVALUATION stages every seed's JSON side by side.
+        tuple val(meta), path("per_model/${meta.model}.seed${meta.seed}.json"), emit: metrics
 
     script:
+        // `<split>_sources.csv` carries each test DDI's comma-joined provenance
+        // list, which is what turns the predictions into per-source accuracy.
+        // DDI_EXTRACTION wrote the file for that split, so eval_one.py treats a
+        // missing one as a staging error and fails. A null meta.split (variant
+        // not in meta.tests) used to drop the block silently; it is a wiring bug.
+        if (!meta.split) {
+            error("EVAL_ONE ${meta.id}: no test split for variant '${meta.variant}' of ${meta.db}; per-source metrics would be skipped.")
+        }
+        def sources_arg = "--sources ${ddi_dir}/${meta.split}_sources.csv"
+        // A ranking-only prediction (the degree baseline, W-15) has no
+        // model_parameters.json and no operating points; a model always has.
+        if (meta.ranking_only && model_params) {
+            error("EVAL_ONE ${meta.id}: a ranking-only prediction staged a model_parameters.json.")
+        }
+        if (!meta.ranking_only && !model_params) {
+            error("EVAL_ONE ${meta.id}: no model_parameters.json staged for a model's prediction.")
+        }
+        def points_arg = meta.ranking_only ? '--ranking_only' : '--model_parameters model_parameters.json'
+        def reference_arg = ''
+        if (meta.reference_variant) {
+            if (!reference || !meta.reference_split) {
+                error("EVAL_ONE ${meta.id}: 1:k test set without its 1:1 reference predictions (${meta.reference_variant}).")
+            }
+            reference_arg = "--reference_predictions ${reference} --reference_variant ${meta.reference_variant} --reference_sources ${ddi_dir}/${meta.reference_split}_sources.csv --variant ${meta.variant}"
+        }
         """
         mkdir -p per_model
 
         eval_one.py \\
             --predictions ${predictions} \\
             --model_name ${meta.model} \\
-            --out per_model/${meta.model}.json
+            ${sources_arg} \\
+            ${points_arg} \\
+            ${reference_arg} \\
+            --seed ${meta.seed} \\
+            --out per_model/${meta.model}.seed${meta.seed}.json
+        """
 
-        cat <<-END_VERSIONS > versions.yml
-        "${task.process}":
-            python: \$(python --version 2>&1 | sed 's/Python //')
-        END_VERSIONS
+    stub:
+        """
+        mkdir -p per_model
+        echo '{}' > per_model/${meta.model}.seed${meta.seed}.json
         """
 }
 
@@ -39,32 +74,57 @@ process EVALUATION {
     label 'process_eval'
 
     conda "${projectDir}/environments/general.yml"
-    container "docker://konstantinpelz/domainbenchmark-general:1.0.0"
+    container "docker.io/konstantinpelz/domainbenchmark-general:1.0.2"
 
     input:
-        tuple val(meta), path(database), path(per_model_jsons), val(old_report)
+        // enrichment_jsons: METADATA's observed.json + every ENRICHMENT
+        // <model>.enrichment.json of this variant, or [] for no enrichment.
+        tuple val(meta), path(database, stageAs: "input_db"), path(per_model_jsons), path(enrichment_jsons, stageAs: 'enrichment/*')
 
     output:
         tuple val(meta), path('evaluation/'), emit: report
-        path "versions.yml",                  emit: versions
 
     script:
-        def jsons_list     = per_model_jsons instanceof java.util.List ? per_model_jsons.join(' ') : per_model_jsons
-        def old_report_arg = old_report ? "--report ${old_report}" : ''
+        // Sorted, not as-received: the argument order reaches MultiQC's JSON
+        // output, so it has to be a function of the file names and nothing else.
+        def jsons_list = (per_model_jsons instanceof java.util.List ? per_model_jsons : [per_model_jsons])
+            .collect { it.toString() }.toSorted().join(' ')
+        // One report per (database, test variant): the train and validation
+        // splits are shared, only the test set differs.
+        def test_split = meta.split ?: 'test'
+        def enrichment_list = (enrichment_jsons instanceof java.util.List ? enrichment_jsons : [enrichment_jsons])
+            .collect { it.toString() }.toSorted()
+        def enrichment_arg = enrichment_list ? "--enrichment ${enrichment_list.join(' ')}" : ''
+        // No --mqc_order: a single-dataset report has nothing to order, and
+        // passing it anyway put it in this task's hash, so editing the order
+        // reran every EVALUATION. COMBINE_EVAL is where it applies.
+        //
+        // --db_id / --variant travel into source_accuracy.json so COMBINE_EVAL
+        // can pool by variant without parsing the run label back apart.
         """
         mkdir -p evaluation
 
         eval_multiqc.py \\
             --database ${database} \\
             --per_model_metrics ${jsons_list} \\
-            --out_dir evaluation/ \\
-            ${old_report_arg}
+            --db_name ${meta.run_label ?: meta.id} \\
+            --db_id ${meta.db ?: meta.id} \\
+            --variant ${meta.variant ?: 'test'} \\
+            --test_split ${test_split} \\
+            --ppi_score_cutoff ${params.ppi_score_cutoff} \\
+            --seeds ${params.seeds.toString().replaceAll(/\s/, '')} \\
+            ${enrichment_arg} \\
+            ${meta.structure_features ? "--structure_features ${meta.structure_features}" : ''} \\
+            ${meta.structure_informed ? "--structure_informed_features ${meta.structure_informed}" : ''} \\
+            ${meta.structure_skipped ? "--structure_skipped ${meta.structure_skipped} --structure_masked ${meta.structure_masked}" : ''} \\
+            --out_dir evaluation/
+        """
 
-        cat <<-END_VERSIONS > versions.yml
-        "${task.process}":
-            python: \$(python --version 2>&1 | sed 's/Python //')
-            multiqc: \$(multiqc --version 2>&1 | sed -e 's/.*version //' -e 's/[, ].*//')
-        END_VERSIONS
+    stub:
+        """
+        # structure_skipped=${meta.structure_skipped ?: ''} structure_masked=${meta.structure_masked ?: ''}
+        mkdir -p evaluation
+        echo "${meta.id} (${meta.split})" > evaluation/evaluation.html
         """
 }
 
@@ -74,7 +134,7 @@ process COMBINE_EVAL {
     label 'process_eval'
 
     conda "${projectDir}/environments/general.yml"
-    container "docker://konstantinpelz/domainbenchmark-general:1.0.0"
+    container "docker.io/konstantinpelz/domainbenchmark-general:1.0.2"
 
     input:
         // Every per-DB EVALUATION emits a dir literally named `evaluation/`, so
@@ -89,11 +149,14 @@ process COMBINE_EVAL {
 
     output:
         tuple val(meta), path('evaluation/'), emit: combined_report
-        path "versions.yml",                  emit: versions
 
     script:
         def ids_list = ids instanceof java.util.List ? ids : [ids]
         def ids_bash = ids_list.collect { "'${it}'" }.join(' ')
+        // This is the only stage that sees every dataset, so it is where
+        // --mqc_order is enforced: a name that matches nothing is a hard failure
+        // here, and a dataset the list forgot warns and lands alphabetically.
+        def mqc_order_arg = params.mqc_order ? "--mqc_order '${params.mqc_order}'" : ''
         """
         mkdir -p reports
         ids=(${ids_bash})
@@ -108,11 +171,14 @@ process COMBINE_EVAL {
 
         combine_eval.py \\
             --reports reports/*/evaluation \\
+            ${mqc_order_arg} \\
             --out_dir evaluation
+        """
 
-        cat <<-END_VERSIONS > versions.yml
-        "${task.process}":
-            python: \$(python --version 2>&1 | sed 's/Python //')
-        END_VERSIONS
+    stub:
+        def ids_list = ids instanceof java.util.List ? ids : [ids]
+        """
+        mkdir -p evaluation
+        printf '%s\\n' ${ids_list.collect { "'${it}'" }.join(' ')} > evaluation/ddi_report.html
         """
 }

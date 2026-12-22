@@ -10,18 +10,18 @@
             "type": "object",
             "fa_icon": "fas fa-terminal",
             "description": "Define where the pipeline should find input data and save output data.",
-            "required": ["outdir"],
+            "required": [
+                "outdir"
+            ],
             "properties": {
-                 "input": {
+                "input": {
                     "type": "string",
-                    "format": "file-path",
+                    "format": "path",
                     "exists": true,
-                    "schema": "assets/schema_input.json",
-                    "mimetype": "text/csv",
-                    "pattern": "^\\S+\\.csv$",
-                    "description": "Path to comma-separated samplesheet listing database splits to run.",
-                    "help_text": "CSV with one row per database split (columns: id, db_path). Relative db_path values are resolved against the project directory.",
-                    "fa_icon": "fas fa-file-csv"
+                    "pattern": "^\\S+$",
+                    "description": "Samplesheet CSV, or a directory of database directories.",
+                    "help_text": "Two forms are accepted. A path ending in .csv is read as a samplesheet (columns: id, db_path; relative db_path values resolve against the project directory). A directory is scanned for immediate subdirectories containing train.sqlite3 -- the layout daisybio/domainsplit publishes under databases/ -- and each becomes a dataset named after its directory. Every dataset directory must hold train.sqlite3, validation.sqlite3, and one or more test*.sqlite3; each test split is benchmarked separately against the same trained models.",
+                    "fa_icon": "fas fa-folder-open"
                 },
                 "outdir": {
                     "type": "string",
@@ -29,6 +29,52 @@
                     "description": "The output directory where the results will be saved.",
                     "default": "./results",
                     "fa_icon": "fas fa-folder-open"
+                },
+                "embeddings": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "exists": true,
+                    "description": "domainsplit's results/embeddings/ directory, holding one <model>_domain_embeddings.h5 per embedding model.",
+                    "help_text": "Required only when --published_features is non-empty, and even then it can usually be left unset: domainsplit publishes embeddings/ as a sibling of the databases/ directory, so with --input <run>/results/databases the pipeline derives <run>/results/embeddings and fails only if that does not exist. A samplesheet input still needs it explicitly, because its rows can point anywhere. The files are keyed h5[pfam_id][instance_id] and are per-RUN, not per-split: one file holds every domain the run saw and each split database is a subset of it. VERIFY_EMBEDDINGS checks the pairing before any model trains.",
+                    "fa_icon": "fas fa-vector-square"
+                },
+                "min_embedding_coverage": {
+                    "type": "number",
+                    "default": 0.95,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Minimum fraction of a split's ddi_split_membership instance pairs whose two sides are both present in a published embedding file with all-finite vectors.",
+                    "help_text": "Measured per instance pair, i.e. what the ML loader will actually look up; pair coverage is roughly the square of instance coverage. A same-run file resolves close to 100% (domainsplit's exporter drops a handful of instances for --max-len or an OOM at batch size 1). This catches an export that does not cover these databases at all -- the wrong dataset, or one made before domains were added. It cannot catch an export from a different run over the same domain universe: Pfam accessions are stable across runs. Pairing the right export with the right databases is the caller's job, which the derived --embeddings default does by construction.",
+                    "fa_icon": "fas fa-percent",
+                    "hidden": true
+                },
+                "structures": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "domainsplit's results/structures/structures.h5 (AF3 complexes, one per instance pair).",
+                    "help_text": "Read only when --machine_learning_features_structure names a feature. Left unset it is derived like --embeddings: structures/structures.h5 beside --input's databases/ directory. A samplesheet input needs it explicitly.",
+                    "fa_icon": "fas fa-cubes"
+                },
+                "sasa_cache_shards": {
+                    "type": "integer",
+                    "default": 12,
+                    "minimum": 1,
+                    "description": "Number of parallel SASA_CACHE_SHARD tasks computing per-residue SASA once per complex for the structure features.",
+                    "fa_icon": "fas fa-th",
+                    "hidden": true
+                },
+                "metadata": {
+                    "type": "string",
+                    "description": "domainsplit's results/metadata/ directory (one <database id>/ subfolder per database), or 'none' to turn enrichment off.",
+                    "help_text": "Left unset it is derived like --embeddings: metadata/ beside --input's databases/ directory (a samplesheet input needs it explicitly). Each database reads <metadata>/<database id>/domain_metadata.csv and ddi_metadata.csv, so the dataset id must equal domainsplit's method name. Every model's predictions are regressed on DDI metadata (error per class, predicted label, confusion class; the label itself once per test split) and the results appear in each dataset's report and the combined report. domain_metadata.csv: instance_id, pfam_id, uniprot_id plus numeric columns (aggregated per DDI as <col>_min/<col>_max). ddi_metadata.csv: pfam_id_a, pfam_id_b, uniprot_id_a, uniprot_id_b, instance_id_a, instance_id_b, source plus numeric af_* columns. A prediction without a metadata row fails the task.",
+                    "fa_icon": "fas fa-table"
+                },
+                "structure_coverage": {
+                    "type": "string",
+                    "description": "domainsplit's reports/structure_coverage_balance.tsv, or 'none' for a run without the coverage guard.",
+                    "help_text": "Splits marked masked_all carry no structure: structure combos are not scored on such a test split, and run nowhere in a database whose train, validation or every test split is masked; enrichment leaves out the af_* columns there. Left unset it is derived: reports/structure_coverage_balance.tsv beside --input's databases/ directory (a samplesheet input needs it explicitly). Read only with structure features or enrichment on.",
+                    "fa_icon": "fas fa-filter"
                 },
                 "email": {
                     "type": "string",
@@ -53,38 +99,75 @@
                 },
                 "graph_models": {
                     "type": "string",
-                    "default": "kgiddi,ddiparsimony,kgiddi_random",
+                    "default": "",
                     "pattern": "^(|none|\\s*\\w+\\s*(,\\s*\\w+\\s*)*)$",
-                    "description": "Comma-separated list of graph-based DDI models to run. Pass 'none' (or an empty string) to disable.",
+                    "description": "Comma-separated list of graph-based DDI models to run. Pass 'none' to disable ('' arrives as Boolean true and fails).",
                     "fa_icon": "fas fa-project-diagram"
+                },
+                "ppi_score_cutoff": {
+                    "type": "integer",
+                    "default": 400,
+                    "minimum": 0,
+                    "maximum": 1000,
+                    "description": "Minimum STRING combined_score (0-1000) a PPI must reach to enter the interactome shared by every graph model.",
+                    "help_text": "All graph models are scored against each other, so they read one cutoff rather than a per-model value. 400 is STRING's 'medium confidence' band and STRING's own default. Raising it shrinks a split's interactome sharply -- at 900, minimal_leakage/test_balanced keeps 2 of its 254 PPIs, which collapses KGIDDI's chi2 stratification into a single union-find cluster and fails the run.",
+                    "fa_icon": "fas fa-filter"
+                },
+                "prepare_matrices": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Assemble ML matrices on CPU scratch once per database and feature combination for the enabled trainers."
+                },
+                "ml_combos": {
+                    "type": "string",
+                    "pattern": "^\\w+(,\\w+)*$",
+                    "description": "Run only these generated ML combination IDs, for example esm3_embeddings,all. By default run every combination."
                 },
                 "machine_learning_models": {
                     "type": "string",
-                    "default": "neural_network,random_forest",
+                    "default": "neural_network,random_forest,svm",
                     "pattern": "^(|none|\\s*\\w+\\s*(,\\s*\\w+\\s*)*)$",
                     "description": "Comma-separated list of machine-learning models to run (subset of: neural_network, random_forest). Pass 'none' to disable all ML models.",
                     "fa_icon": "fas fa-brain"
                 },
                 "machine_learning_features": {
                     "type": "string",
-                    "default": "dummy,aacomp,aaencode,prott5_protein_domain_embeddings,esm3_protein_domain_embeddings,esmc_protein_domain_embeddings,esm3_domain_embeddings,esmc_domain_embeddings",
+                    "default": "identity,aacomp,aaencode,protdcal_per_domain,protdcal_interaction,esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings",
                     "pattern": "^(\\s*\\w+\\s*)(,\\s*\\w+\\s*)*$",
                     "description": "Comma-separated list of feature encodings to compute and feed into the ML / RF classifiers.",
+                    "help_text": "Each feature runs as its own singleton model. Two concatenations are added when they hold at least two features: `all` (every feature except `identity`, structure features included) and `all_seq` (the same minus every structure feature and every --structure_informed_features entry; built only when it differs from `all`).",
                     "fa_icon": "fas fa-vector-square"
+                },
+                "machine_learning_features_structure": {
+                    "type": "string",
+                    "default": "",
+                    "pattern": "^(|\\s*[\\w.]+\\s*(,\\s*[\\w.]+\\s*)*)$",
+                    "description": "Comma-separated structure features, computed on the AF3 complex of each instance pair. Off by default; pass 'none' to disable them from the command line.",
+                    "help_text": "Each name is an encoder in bin/features/ or a parameterised variant from assets/feature_variants.json. They join every feature combo, `_all` included; a combo containing one scores only DDIs with at least one structure-covered instance pair. Caveat: positives come from PDB co-crystals that are in AF3's training data, so interface features partly measure AF3 recall. Off by default because current domainsplit runs model complexes for most positives but almost no negatives, so structure coverage itself predicts the label (check the per-class coverage that PREFLIGHT prints before enabling).",
+                    "fa_icon": "fas fa-cubes"
                 },
                 "large_features": {
                     "type": "string",
-                    "default": "prott5_protein_domain_embeddings,esm3_protein_domain_embeddings,esmc_protein_domain_embeddings,esm3_domain_embeddings,esmc_domain_embeddings",
+                    "default": "identity,esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings",
                     "pattern": "^(\\s*\\w+\\s*)(,\\s*\\w+\\s*)*$",
-                    "description": "Comma-separated list of features whose embedding dim makes ML / RF tasks need the heavy GPU label (process_gpu_large).",
+                    "description": "Comma-separated list of features whose embedding dim makes feature-extraction / NN / RF tasks need the heavy memory-time envelope (160 GB, 36 h) instead of the default one (40 GB, 12 h). Applied by the withName rules in conf/modules.config.",
                     "fa_icon": "fas fa-weight-hanging"
                 },
-                "max_protein_combinations_per_ddi": {
-                    "type": ["integer", "null"],
-                    "default": null,
-                    "minimum": 1,
-                    "description": "Cap on protein-pair instantiations per DDI domain pair for ML / RF training and prediction. Sampled without replacement; if fewer combinations exist than the cap, all are used. Leave null / unset to use every available combination. Default: 15.",
-                    "fa_icon": "fas fa-random"
+                "published_features": {
+                    "type": "string",
+                    "default": "identity,esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings",
+                    "pattern": "^(|none|\\s*\\w+\\s*(,\\s*\\w+\\s*)*)$",
+                    "description": "Comma-separated list of features read from --embeddings instead of being extracted from the split databases.",
+                    "help_text": "domainsplit embeds the cut domain sequence once per run and publishes one mean-pooled vector per domain instance, so these features skip FEATURE_EXTRACTION entirely and one file serves every split of the run. Entries only take effect if they also appear in --machine_learning_features. Requires --embeddings.",
+                    "fa_icon": "fas fa-file-import"
+                },
+                "structure_informed_features": {
+                    "type": "string",
+                    "default": "esm3_structure_embeddings",
+                    "pattern": "^(|none|\\s*\\w+\\s*(,\\s*\\w+\\s*)*)$",
+                    "description": "Comma-separated published features computed with structure input. Kept out of the sequence-only `all_seq` combo.",
+                    "help_text": "They still run as their own singleton and inside `all`. Every entry must be listed in --published_features (checked at launch). Pass 'none' to mark nothing.",
+                    "fa_icon": "fas fa-cube"
                 },
                 "modeljson": {
                     "type": "string",
@@ -94,17 +177,28 @@
                     "fa_icon": "fas fa-file-code",
                     "hidden": true
                 },
-                "old_report": {
+                "mqc_order": {
                     "type": "string",
-                    "default": "evaluation",
-                    "description": "Path to a prior evaluation/ directory used as a baseline for the MultiQC report.",
-                    "fa_icon": "fas fa-history"
+                    "description": "Comma-separated dataset (run label) order for the MultiQC reports, e.g. random_uniform_1_1,minimal_leakage_hrni_uniform_1_10,external_test.",
+                    "help_text": "A dataset is one (database, test variant) run label. Several report sections exist once per dataset and several more carry every dataset inside one block (the tabs of the combined ROC/PR and by-source plots, the columns of the AUC/AP heatmaps); left unset all of them come out alphabetically. A name that does not exist in the data is a hard failure. A dataset present in the data but missing from the list warns and is appended alphabetically after the ordered ones.",
+                    "fa_icon": "fas fa-sort-amount-down"
                 },
-                "seed": {
-                    "type": "integer",
-                    "default": 42,
-                    "description": "Global RNG seed (numpy / torch / cuML).",
+                "seeds": {
+                    "type": [
+                        "string",
+                        "integer"
+                    ],
+                    "default": "42",
+                    "description": "Training seeds, comma-separated (e.g. 42,43,44). The first one is the primary seed.",
+                    "help_text": "Every seed-dependent task (NN / RF / SVM training, a seeded feature encoder (none today), the degree baseline, per-model evaluation) runs once per seed; seed-free tasks run once. The first seed listed is the primary seed: graph models, enrichment, ROC/PR curves, by-source accuracy and the pairwise bootstrap tests use it. With more than one seed the metric tables show the mean over seeds plus SD, min-max and a per-seed table, and outputs of seed-dependent tasks are published under `seed<N>/`. Use a fresh --outdir when changing the number of seeds. Quote it in a params file (`seeds: '42,43'`).",
                     "fa_icon": "fas fa-dice"
+                },
+                "allow_cpu_ml": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Let GPU-only ML models fall back to a CPU implementation instead of failing.",
+                    "help_text": "RANDOM_FOREST trains with cuML and normally exits with retry code 140 when its CUDA smoke test fails, so Nextflow reschedules the task onto a healthy GPU node. Set this on GPU-less machines (CI, laptops) to train with scikit-learn on the CPU instead. Leave it off for real runs: a CPU fit of the full grid is orders of magnitude slower, and the fallback would mask a broken GPU node.",
+                    "fa_icon": "fas fa-microchip"
                 }
             }
         },
@@ -175,7 +269,14 @@
                     "description": "Method used to save pipeline results to output directory.",
                     "help_text": "The Nextflow `publishDir` option specifies which intermediate files should be saved to the output directory. This option tells the pipeline what method should be used to move these files. See [Nextflow docs](https://www.nextflow.io/docs/latest/process.html#publishdir) for details.",
                     "fa_icon": "fas fa-copy",
-                    "enum": ["symlink", "rellink", "link", "copy", "copyNoFollow", "move"],
+                    "enum": [
+                        "symlink",
+                        "rellink",
+                        "link",
+                        "copy",
+                        "copyNoFollow",
+                        "move"
+                    ],
                     "hidden": true
                 },
                 "email_on_fail": {
@@ -206,24 +307,6 @@
                     "fa_icon": "fas fa-palette",
                     "hidden": true
                 },
-                "multiqc_config": {
-                    "type": "string",
-                    "format": "file-path",
-                    "description": "Custom config file to supply to MultiQC.",
-                    "fa_icon": "fas fa-cog",
-                    "hidden": true
-                },
-                "multiqc_logo": {
-                    "type": "string",
-                    "description": "Custom logo file to supply to MultiQC. File name must also be set in the MultiQC config file",
-                    "fa_icon": "fas fa-image",
-                    "hidden": true
-                },
-                "multiqc_methods_description": {
-                    "type": "string",
-                    "description": "Custom MultiQC yaml file containing HTML including a methods description.",
-                    "fa_icon": "fas fa-cog"
-                },
                 "validate_params": {
                     "type": "boolean",
                     "description": "Boolean whether to validate parameters against the schema at runtime",
@@ -245,7 +328,10 @@
                     "hidden": true
                 },
                 "help": {
-                    "type": ["boolean", "string"],
+                    "type": [
+                        "boolean",
+                        "string"
+                    ],
                     "description": "Display the help message."
                 },
                 "help_full": {

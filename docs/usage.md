@@ -6,56 +6,39 @@
 
 <!-- TODO nf-core: Add documentation about anything specific to running your pipeline. For general topics, please point to (and add to) the main nf-core website. -->
 
-## Samplesheet input
+## Input
 
-You will need to create a samplesheet with information about the samples you would like to analyse before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with 3 columns, and a header row as shown in the examples below.
+`--input` takes either a domainsplit `databases/` directory (recommended) or a samplesheet.
+
+### Directory
+
+Every immediate subdirectory holding a `train.sqlite3` becomes a dataset named after the directory. `--embeddings` and `--structures` are derived from the siblings `embeddings/` and `structures/structures.h5` of `databases/`.
 
 ```bash
---input '[path to samplesheet file]'
+--input /path/to/domainsplit/results/databases
 ```
 
-### Multiple runs of the same sample
+### Samplesheet
 
-The `sample` identifiers have to be the same when you have re-sequenced the same sample more than once e.g. to increase sequencing depth. The pipeline will concatenate the raw reads before performing any downstream analysis. Below is an example for the same sample sequenced across 3 lanes:
+A CSV with one row per database; `assets/samplesheet_example.csv` is a working example on the in-repo fixture. A samplesheet input cannot derive `--embeddings` or `--structures`, so pass both when the published or structure features are enabled (the defaults).
 
 ```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-CONTROL_REP1,AEG588A1_S1_L003_R1_001.fastq.gz,AEG588A1_S1_L003_R2_001.fastq.gz
-CONTROL_REP1,AEG588A1_S1_L004_R1_001.fastq.gz,AEG588A1_S1_L004_R2_001.fastq.gz
+id,db_path
+random,/path/to/domainsplit/results/databases/random
+minimal_leakage,/path/to/domainsplit/results/databases/minimal_leakage
 ```
 
-### Full samplesheet
-
-The pipeline will auto-detect whether a sample is single- or paired-end using the information provided in the samplesheet. The samplesheet can have as many columns as you desire, however, there is a strict requirement for the first 3 columns to match those defined in the table below.
-
-A final samplesheet file consisting of both single- and paired-end data may look something like the one below. This is for 6 samples, where `TREATMENT_REP3` has been sequenced twice.
-
-```csv title="samplesheet.csv"
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-CONTROL_REP2,AEG588A2_S2_L002_R1_001.fastq.gz,AEG588A2_S2_L002_R2_001.fastq.gz
-CONTROL_REP3,AEG588A3_S3_L002_R1_001.fastq.gz,AEG588A3_S3_L002_R2_001.fastq.gz
-TREATMENT_REP1,AEG588A4_S4_L003_R1_001.fastq.gz,
-TREATMENT_REP2,AEG588A5_S5_L003_R1_001.fastq.gz,
-TREATMENT_REP3,AEG588A6_S6_L003_R1_001.fastq.gz,
-TREATMENT_REP3,AEG588A6_S6_L004_R1_001.fastq.gz,
-```
-
-| Column    | Description                                                                                                                                                                            |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sample`  | Custom sample name. This entry will be identical for multiple sequencing libraries/runs from the same sample. Spaces in sample names are automatically converted to underscores (`_`). |
-| `fastq_1` | Full path to FastQ file for Illumina short reads 1. File has to be gzipped and have the extension ".fastq.gz" or ".fq.gz".                                                             |
-| `fastq_2` | Full path to FastQ file for Illumina short reads 2. File has to be gzipped and have the extension ".fastq.gz" or ".fq.gz".                                                             |
-
-An [example samplesheet](../assets/samplesheet.csv) has been provided with the pipeline.
+| Column    | Description                                                                                                                         |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `id`      | Dataset name, no whitespace. Optional; defaults to the directory name.                                                              |
+| `db_path` | Directory holding `train.sqlite3`, `validation.sqlite3` and one or more `test*.sqlite3`. Relative paths resolve against the project directory. |
 
 ## Running the pipeline
 
 The typical command for running the pipeline is as follows:
 
 ```bash
-nextflow run daisybio/domainbenchmark --input ./samplesheet.csv --outdir ./results  -profile docker
+nextflow run daisybio/domainbenchmark --input /path/to/domainsplit/results/databases --outdir ./results  -profile docker
 ```
 
 This will launch the pipeline with the `docker` configuration profile. See below for more information about profiles.
@@ -85,7 +68,7 @@ nextflow run daisybio/domainbenchmark -profile docker -params-file params.yaml
 with:
 
 ```yaml title="params.yaml"
-input: './samplesheet.csv'
+input: '/path/to/domainsplit/results/databases'
 outdir: './results/'
 <...>
 ```
@@ -112,6 +95,35 @@ To further assist in reproducibility, you can use share and reuse [parameter fil
 
 > [!TIP]
 > If you wish to share such profile (such as upload as supplementary material for academic publications), make sure to NOT include cluster specific paths to files, nor institutional specific profiles.
+
+### Several training seeds
+
+`--seeds 42,43,44` (default `42`) trains every ML model once per seed; the
+first seed listed is the primary seed (graph models, enrichment, curves,
+by-source accuracy and pairwise tests use it alone). The reports show the mean
+over seeds with SD, a per-seed table and an order-agreement table; see the
+README's "Several seeds" section. In a params file, quote the list:
+
+```yaml
+seeds: '42,43,44'
+```
+
+A repeated seed, an empty token (`42,`), a non-integer or a value outside
+0..2147483647 fails at launch. Use a fresh `--outdir` when changing the number
+of seeds: with several seeds the seed-dependent outputs move under `seed<N>/`,
+and the flat copies of a single-seed run would remain beside them.
+
+### Release gate: results-tree invariants
+
+CI runs the unit tests in `tests/python` (`.github/workflows/pytest.yml`), but the
+results-tree checks in `tests/python/test_invariants.py` skip there: they need a
+finished `--outdir`. Before a release, run them against the nf-test output (or
+any full run):
+
+```bash
+DOMAINBENCHMARK_RESULTS=<outdir> PYTHONDONTWRITEBYTECODE=1 \
+    python -m pytest -q -p no:cacheprovider tests/python/test_invariants.py
+```
 
 ## Core Nextflow arguments
 
