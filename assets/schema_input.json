@@ -1,33 +1,26 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/daisybio/cobinet-benchmarking-pipeline/main/assets/schema_input.json",
-    "title": "daisybio/cobinet-benchmarking-pipeline pipeline - params.input schema",
+    "$id": "https://raw.githubusercontent.com/daisybio/domainbenchmark/main/assets/schema_input.json",
+    "title": "daisybio/domainbenchmark pipeline - params.input schema",
     "description": "Schema for the file provided with params.input",
     "type": "array",
     "items": {
         "type": "object",
         "properties": {
-            "sample": {
+            "id": {
                 "type": "string",
                 "pattern": "^\\S+$",
-                "errorMessage": "Sample name must be provided and cannot contain spaces",
+                "errorMessage": "Database id must be a non-empty string with no spaces.",
                 "meta": ["id"]
             },
-            "fastq_1": {
+            "db_path": {
                 "type": "string",
-                "format": "file-path",
+                "format": "directory-path",
                 "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 1 must be provided, cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
-            },
-            "fastq_2": {
-                "type": "string",
-                "format": "file-path",
-                "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 2 cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+                "pattern": "^\\S+$",
+                "errorMessage": "Database path must be a directory containing train.sqlite3, validation.sqlite3, and one or more test*.sqlite3 splits."
             }
         },
-        "required": ["sample", "fastq_1"]
+        "required": ["id", "db_path"]
     }
 }

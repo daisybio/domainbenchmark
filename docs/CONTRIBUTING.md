@@ -3,15 +3,15 @@ title: Contributing
 markdownPlugin: checklist
 ---
 
-# `daisybio/cobinet-benchmarking-pipeline`: Contributing guidelines
+# `daisybio/domainbenchmark`: Contributing guidelines
 
 Hi there!
-Thanks for taking an interest in improving daisybio/cobinet-benchmarking-pipeline.
+Thanks for taking an interest in improving daisybio/domainbenchmark.
 
-This page describes the recommended nf-core way to contribute to both daisybio/cobinet-benchmarking-pipeline and nf-core pipelines in general, including:
+This page describes the recommended nf-core way to contribute to both daisybio/domainbenchmark and nf-core pipelines in general, including:
 
 - [General contribution guidelines](#general-contribution-guidelines): common procedures or guides across all nf-core pipelines.
-- [Pipeline-specific contribution guidelines](#pipeline-specific-contribution-guidelines): procedures or guides specific to the development conventions of daisybio/cobinet-benchmarking-pipeline.
+- [Pipeline-specific contribution guidelines](#pipeline-specific-contribution-guidelines): procedures or guides specific to the development conventions of daisybio/domainbenchmark.
 
 ## General contribution guidelines
 
@@ -20,8 +20,8 @@ This page describes the recommended nf-core way to contribute to both daisybio/c
 To contribute code to any nf-core pipeline:
 
 - [ ] Ensure you have Nextflow, nf-core tools, and nf-test installed. See the [nf-core/tools repository](https://github.com/nf-core/tools) for instructions.
-- [ ] Check whether a GitHub [issue](https://github.com/daisybio/cobinet-benchmarking-pipeline/issues) about your idea already exists. If an issue does not exist, create one so that others are aware you are working on it.
-- [ ] [Fork](https://help.github.com/en/github/getting-started-with-github/fork-a-repo) the [daisybio/cobinet-benchmarking-pipeline repository](https://github.com/daisybio/cobinet-benchmarking-pipeline) to your GitHub account.
+- [ ] Check whether a GitHub [issue](https://github.com/daisybio/domainbenchmark/issues) about your idea already exists. If an issue does not exist, create one so that others are aware you are working on it.
+- [ ] [Fork](https://help.github.com/en/github/getting-started-with-github/fork-a-repo) the [daisybio/domainbenchmark repository](https://github.com/daisybio/domainbenchmark) to your GitHub account.
 - [ ] Create a branch on your forked repository and make your changes following [pipeline conventions](#pipeline-contribution-conventions) (if applicable).
 - [ ] To fix major bugs, name your branch `patch` and follow the [patch release](#patch-release) process.
 - [ ] Update relevant documentation within the `docs/` folder, use nf-core/tools to update `nextflow_schema.json`, and update `CITATIONS.md`.
@@ -31,17 +31,15 @@ To contribute code to any nf-core pipeline:
 
 If you are not used to this workflow with Git, see the [GitHub documentation](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests) or [Git resources](https://try.github.io/) for more information.
 
-
-
 ### GitHub Codespaces
 
-You can contribute to daisybio/cobinet-benchmarking-pipeline without installing a local development environment on your machine by using [GitHub Codespaces](https://github.com/codespaces).
+You can contribute to daisybio/domainbenchmark without installing a local development environment on your machine by using [GitHub Codespaces](https://github.com/codespaces).
 
 [GitHub Codespaces](https://github.com/codespaces) is an online developer environment that runs in your browser, complete with VS Code and a terminal.
 Most nf-core repositories include a devcontainer configuration, which creates a GitHub Codespaces environment specifically for Nextflow development.
 The environment includes pre-installed nf-core tools, Nextflow, and a few other helpful utilities via a Docker container.
 
-To get started, open the repository in [Codespaces](https://github.com/daisybio/cobinet-benchmarking-pipeline/codespaces).
+To get started, open the repository in [Codespaces](https://github.com/daisybio/domainbenchmark/codespaces).
 
 ### Testing
 
@@ -94,7 +92,7 @@ These tests are run with the latest available version of Nextflow and the minimu
 
 ### Pipeline contribution conventions
 
-nf-core semi-standardises how you write code and other contributions to make the daisybio/cobinet-benchmarking-pipeline code and processing logic more understandable for new contributors and to ensure quality.
+nf-core semi-standardises how you write code and other contributions to make the daisybio/domainbenchmark code and processing logic more understandable for new contributors and to ensure quality.
 
 #### Add a new pipeline step
 
@@ -103,7 +101,7 @@ Please also refer to the [pipeline-specific contribution guidelines](#pipeline-s
 
 - [ ] Define the corresponding [input channel](#channel-naming-schemes) into your new process from the expected previous process channel.
 - [ ] Install a module with nf-core/tools, or write a local module (see [default processes resource requirements](#default-processes-resource-requirements)), and add it to the target `<workflow>.nf`.
-- [ ] Define the output channel if needed. Mix the version output channel into `ch_versions` and relevant files into `ch_multiqc`.
+- [ ] Define the output channel if needed. The pipeline does not collect software versions, so a new process emits no `versions.yml`.
 - [ ] Add new or updated parameters to `nextflow.config` with a [default value](#default-parameter-values).
 - [ ] Add new or updated parameters and relevant help text to `nextflow_schema.json` with [nf-core/tools](#default-parameter-values).
 - [ ] Add validation for relevant parameters to the pipeline utilisation section of `utils_nfcore_\_pipeline/main.nf` subworkflow.
@@ -112,9 +110,9 @@ Please also refer to the [pipeline-specific contribution guidelines](#pipeline-s
 - [ ] Update `usage.md`, `output.md`, and `citation.md` as appropriate.
 - [ ] [Lint](lint) the code with nf-core/tools.
 - [ ] Update any diagrams or pipeline images as necessary.
-- [ ] Update MultiQC config `assets/multiqc_config.yml` so relevant suffixes, file name cleanup, and module plots are in the appropriate order.
-- [ ] If applicable, create a [MultiQC](https://seqera.io/multiqc/) module.
+- [ ] If the process produces something the report should show, add it in `bin/eval_multiqc.py` / `bin/combine_eval.py` -- those write the MultiQC config themselves; there is no pipeline-level MULTIQC process or `assets/multiqc_config.yml`.
 - [ ] Add a description of the output files and, if relevant, images from the MultiQC report to `docs/output.md`.
+- [ ] If the process draws from an RNG, seed it: take a `--seed` (the module passes `meta.seed`, one of `params.seeds`), call `seed_everything` from `bin/determinism.py`, and use `derive_seed` for anything running in a worker process. An unseeded draw silently breaks the pipeline's end-to-end reproducibility.
 
 To update the minimum required Nextflow version, see the [Nextflow version bumping](#nextflow-version-bumping) section below. For more information about pipeline contributions, see [pipeline-specific contribution guidelines](#pipeline-specific-contribution-guidelines).
 
@@ -149,6 +147,16 @@ nf-core provides a set of standard labels that you should follow where possible,
 These labels define resource defaults for single-core processes, modules that require a GPU, and different levels of multi-core configurations with increasing memory requirements.
 
 Values assigned within these labels can be dynamically passed to a tool using the the `${task.cpus}` and `${task.memory}` Nextflow variables in the `script:` block of a module (see an example in the [modules repository](https://github.com/nf-core/modules/blob/bd1b6a40f55933d94b8c9ca94ec8c1ea0eaf4b82/modules/nf-core/samtools/bam2fq/main.nf#L30)).
+
+#### Adding new features or models
+
+The pipeline provides copy-and-customize templates for the two most common extension points:
+
+- **Feature encodings:** `bin/features/new_feature.py` — implements the `extract_features(conn, out_file)` contract. Copy it, implement your computation, and add the feature name to `params.machine_learning_features` in `nextflow.config`. Add to `params.large_features` if it needs GPU/large memory.
+- **Published features:** a feature domainsplit already exported (the `*_embeddings` ones) has no Python file at all. Add the name to `params.machine_learning_features` *and* `params.published_features`, and put a `<feature>.h5` (or `<model>_domain_embeddings.h5`) under `--embeddings`. It skips `FEATURE_EXTRACTION`; `VERIFY_EMBEDDINGS` checks it against the databases first. If it was computed with structure input, also add it to `params.structure_informed_features`, which keeps it out of the sequence-only `all_seq` combo.
+- **ML models:** `bin/new_model.py` — subclasses `DDIModelTrainer` with hooks for grid search, refit, save/load. Copy it, implement the methods, create the matching `assets/<Model>.json`, and add a Nextflow process + subworkflow wiring.
+
+Both templates include step-by-step instructions in their docstrings.
 
 #### Nextflow version bumping
 

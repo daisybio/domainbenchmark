@@ -1,0 +1,15 @@
+method	split	label	ddis	covered_before	covered_after	masked	fraction_before	fraction_after	action
+random	train	positive	0	0	0	0	0.0	0.0	off
+random	train	negative	0	0	0	0	0.0	0.0	off
+random	validation	positive	0	0	0	0	0.0	0.0	off
+random	validation	negative	0	0	0	0	0.0	0.0	off
+random	test_balanced	positive	0	0	0	0	0.0	0.0	off
+random	test_balanced	negative	0	0	0	0	0.0	0.0	off
+random	test_realistic	positive	0	0	0	0	0.0	0.0	off
+random	test_realistic	negative	0	0	0	0	0.0	0.0	off
+external_test	train	positive	0	0	0	0	0.0	0.0	off
+external_test	train	negative	0	0	0	0	0.0	0.0	off
+external_test	validation	positive	0	0	0	0	0.0	0.0	off
+external_test	validation	negative	0	0	0	0	0.0	0.0	off
+external_test	test	positive	0	0	0	0	0.0	0.0	off
+external_test	test	negative	0	0	0	0	0.0	0.0	off
