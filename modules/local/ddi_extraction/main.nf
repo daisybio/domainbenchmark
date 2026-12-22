@@ -44,13 +44,8 @@ process DDI_EXTRACTION {
         // `id INTEGER PRIMARY KEY`, so the two are in bijection *within* a
         // database: swapping the key loses nothing.
         //
-        // This also closes a silent join failure. The graph models never went
-        // through these CSVs -- `bin/load_data_gm.py` reads the database
-        // directly and has always joined `domain` for `pfam_id` -- so their
-        // `predictions_*.parquet` carried Pfam accessions while
-        // `<split>_sources.csv` carried surrogate integers. `eval_one.py` joins
-        // the two on the domain pair, so *every* graph-model pair missed and
-        // landed in the `unknown` per-source bucket. The feature h5 files and
+        // `eval_one.py` joins `<split>_sources.csv` to the predictions on the
+        // domain pair, so both must use this key. The feature h5 files and
         // the ML loader are keyed on `pfam_id` for the same reason.
         // ---------------------------------------------------------------------
         //

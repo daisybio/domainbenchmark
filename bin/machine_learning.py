@@ -179,7 +179,7 @@ def probe_cuda(allow_cpu: bool, model_name: str, smoke_test) -> bool:
 def canonical_ddi(domain_a: str, domain_b: str, interaction: int):
     """`(lo, hi, interaction)`: one key per undirected DDI.
 
-    Same order as `_aggregate_to_ddi_level` and `load_data_gm.canonical_pair`
+    Same order as `_aggregate_to_ddi_level` and `load_data.canonical_pair`
     (plain string comparison is numeric order for Pfam accessions).
     """
     if domain_b < domain_a:
@@ -299,9 +299,7 @@ def _aggregate_to_ddi_level(ddi_pairs, y_true, y_score):
     Pfam accessions (`PF` + a zero-padded five-digit number), so lexicographic
     and numeric order coincide. They are Pfam and not `domain.id` because
     `eval_one.py` joins these predictions against `<split>_sources.csv` on the
-    domain pair, and the graph models -- which read the database directly -- have
-    always reported Pfam. `bin/load_data_gm.canonical_pair` is the same rule on
-    the graph side.
+    domain pair. `bin/load_data.canonical_pair` is the same rule.
 
     Raises instead of averaging around bad input: a group mean skips NaN, so
     one failed row among finite ones used to publish a plausible score, and

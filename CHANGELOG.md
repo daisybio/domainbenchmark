@@ -13,4 +13,8 @@ Initial release of daisybio/domainbenchmark, created with the [nf-core](https://
 
 ### `Dependencies`
 
+### `Removed`
+
+- The graph models KGIDDI, KGIDDI_RANDOM and DDIParsimony, with the `--graph_models` parameter. The GO term tables are no longer part of the expected database schema.
+
 ### `Deprecated`

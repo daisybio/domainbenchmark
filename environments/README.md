@@ -6,7 +6,7 @@ get the same versions.
 
 | File          | Purpose                          | Dockerfile                  | Container tag                                  |
 |---------------|----------------------------------|-----------------------------|------------------------------------------------|
-| `general.yml` | CPU env (eval, graph models, IO) | `docker/Dockerfile.general` | `konstantinpelz/domainbenchmark-general:1.0.1` |
+| `general.yml` | CPU env (eval, RF, features, IO) | `docker/Dockerfile.general` | `konstantinpelz/domainbenchmark-general:1.0.1` |
 | `ml.yml`      | GPU env (NN, RF, cuML, torch)    | `docker/Dockerfile.gpu`     | `konstantinpelz/domainbenchmark-gpu:1.0.2`     |
 
 After changing a yml, bump the image's patch version in the Dockerfile label,

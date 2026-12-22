@@ -15,7 +15,7 @@ import sqlite3
 import networkx as nx
 import logging
 
-from load_data_gm import DEFAULT_PPI_SCORE_CUTOFF, load_ppi as gm_load_ppi
+from load_data import DEFAULT_PPI_SCORE_CUTOFF, load_ppi as load_all_ppi
 
 
 ### Report strings shared by eval_multiqc.py and combine_eval.py ###
@@ -358,15 +358,12 @@ def load_ddi(path_to_database: Path) -> pd.DataFrame:
 
 
 def load_ppi(path_to_database: Path, ppi_score_cutoff) -> pd.DataFrame:
-    """PPIs at or above `ppi_score_cutoff` -- the interactome the graph models see.
+    """PPIs at or above `ppi_score_cutoff` -- the network the report describes.
 
-    Delegates to `load_data_gm.load_ppi` rather than repeating its query, so the
-    report's PPI counts go through the same numeric coercion (and the same
-    failure on a score that will not coerce) as the models they describe.
-    Counting every PPI regardless of the cutoff used to describe a network no
-    model was ever given.
+    Delegates to `load_data.load_ppi`, which PREFLIGHT also calls, so a score
+    that will not coerce to a number fails there first.
     """
-    ppi_df = gm_load_ppi(path_to_database)
+    ppi_df = load_all_ppi(path_to_database)
     return ppi_df[ppi_df["score"] >= ppi_score_cutoff].reset_index(drop=True)
 
 
@@ -443,7 +440,7 @@ def _db_cache_key(db_files: dict, ppi_score_cutoff) -> str:
     """Stable hash of everything `analyse_database`'s result depends on.
 
     The split paths + sizes + mtimes, the PPI cutoff, and the source of the code
-    that computes it -- this module and `load_data_gm` (whose `load_ppi` it
+    that computes it -- this module and `load_data` (whose `load_ppi` it
     reuses). Without the code in the key an edit to the analysis kept serving
     the old numbers until someone thought to delete the cache.
     """
@@ -452,7 +449,7 @@ def _db_cache_key(db_files: dict, ppi_score_cutoff) -> str:
         st = os.stat(db_files[k])
         h.update(f"{k}:{db_files[k]}:{st.st_size}:{int(st.st_mtime)}|".encode())
     h.update(f"ppi_score_cutoff:{ppi_score_cutoff}|".encode())
-    for src in (__file__, gm_load_ppi.__code__.co_filename):
+    for src in (__file__, load_all_ppi.__code__.co_filename):
         h.update(Path(src).read_bytes())
     return h.hexdigest()
 
@@ -471,8 +468,8 @@ def analyse_database(
     `test_1_1` and `test_1_10`), and each is
     reported as its own dataset, sharing the same train and validation splits.
 
-    ppi_score_cutoff: PPIs below it are not counted -- the same
-    `params.ppi_score_cutoff` the graph models filter their interactome by.
+    ppi_score_cutoff: PPIs below it are not counted
+    (`params.ppi_score_cutoff`).
 
     cache_dir: memoizes the JSON-serialized result under `_db_cache_key`.
     Defaults to `.cobinet_cache` in the current directory, i.e. the task work

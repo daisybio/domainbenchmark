@@ -80,8 +80,8 @@ def seed_everything(seed: int, *, torch_deterministic: bool = True) -> None:
     try:
         import torch
     except ImportError:
-        # general.yml has no torch -- the graph models and feature extraction
-        # are seeded by the two calls above.
+        # general.yml has no torch -- feature extraction
+        # is seeded by the two calls above.
         return
 
     torch.manual_seed(seed)

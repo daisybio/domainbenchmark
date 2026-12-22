@@ -107,10 +107,6 @@ SCHEMA = """
 PRAGMA foreign_keys=ON;
 
 CREATE TABLE domain (id INTEGER PRIMARY KEY, pfam_id, name, UNIQUE(pfam_id));
-CREATE TABLE domain_go_terms(
-    domain_id REFERENCES domain ON DELETE CASCADE,
-    go_accession
-);
 CREATE TABLE domain_domain_interaction (
     id INTEGER PRIMARY KEY,
     domain_id_a, domain_id_b, negative,
@@ -124,10 +120,6 @@ CREATE TABLE protein (
     uniprot_id,
     sequence,
     UNIQUE(uniprot_id)
-);
-CREATE TABLE protein_go_terms(
-    protein_id REFERENCES protein ON DELETE CASCADE,
-    go_accession
 );
 CREATE TABLE protein_protein_interaction (
     protein_id_a REFERENCES protein ON DELETE CASCADE,
@@ -212,10 +204,6 @@ def build_split(path: Path, method: str, split: str, offset: int) -> list:
     # ---- domains ---------------------------------------------------------
     domains = [(i + 1, f"PF{offset + i:05d}", f"domain_{offset + i}") for i in range(n_domains)]
     conn.executemany("INSERT INTO domain VALUES (?, ?, ?)", domains)
-    conn.executemany(
-        "INSERT INTO domain_go_terms VALUES (?, ?)",
-        [(d[0], f"GO:{offset + d[0]:07d}") for d in domains],
-    )
 
     # ---- proteins --------------------------------------------------------
     proteins = []
@@ -223,10 +211,6 @@ def build_split(path: Path, method: str, split: str, offset: int) -> list:
         seq = sequence(rng, 60)
         proteins.append((i + 1, f"P{offset + i:05d}", seq))
     conn.executemany("INSERT INTO protein VALUES (?, ?, ?)", proteins)
-    conn.executemany(
-        "INSERT INTO protein_go_terms VALUES (?, ?)",
-        [(p[0], f"GO:{offset + p[0] + 500:07d}") for p in proteins],
-    )
     conn.executemany(
         "INSERT OR IGNORE INTO protein_protein_interaction VALUES (?, ?, ?)",
         [

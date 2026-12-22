@@ -235,7 +235,7 @@ def datasetTuple(id, db_dir) {
 //
 // Accept either a List or a comma-separated String. Filter out blanks and the
 // sentinel 'none' so callers can disable a list cleanly with
-// `--graph_models none`. `--graph_models ''` (or a bare `--graph_models`)
+// `--skip none`. `--skip ''` (or a bare `--skip`)
 // arrives as Boolean true, not as an empty string, and is rejected here;
 // validateModelParams() names the parameter first.
 //
@@ -249,7 +249,7 @@ def csvToList(s) {
 
 //
 // `--seeds 42,43` -> [42, 43], in the order given. The first one is the
-// primary seed: graph models, ENRICHMENT, seed-free feature encoders and the
+// primary seed: ENRICHMENT, seed-free feature encoders and the
 // report's curves / pairwise tests use it. A String from the CLI or an Integer
 // from a -params-file (`seeds: 42`). Fails naming the bad token on a bare
 // `--seeds` (Boolean), an empty token, a non-integer (`none` included), a
@@ -540,7 +540,7 @@ def featureVariants() {
 // Runs before schema validation: nf-schema would otherwise reject the Boolean
 // against `"type": "string"` without saying that '' is the cause.
 def checkListParamsNotBoolean() {
-    def list_params = ['machine_learning_models', 'graph_models', 'machine_learning_features',
+    def list_params = ['machine_learning_models', 'machine_learning_features',
                        'machine_learning_features_structure', 'published_features', 'structure_informed_features',
                        'large_features', 'skip']
     def boolean_lists = list_params.findAll { params[it] instanceof Boolean }
@@ -580,12 +580,6 @@ def validateModelParams() {
         if (missing) {
             error("${json} lacks key(s) ${missing.join(', ')}, which ${model} reads during training.")
         }
-    }
-
-    def graph_models = csvToList(params.graph_models)
-    def bad_graph    = graph_models.findAll { !file("${params.modeljson}/${it}.json").exists() }
-    if (bad_graph) {
-        error("Unknown graph_models: ${bad_graph.join(', ')} (no <name>.json under ${params.modeljson}).")
     }
 
     def features  = csvToList(params.machine_learning_features)
@@ -648,7 +642,7 @@ def validateModelParams() {
         )
     }
 
-    def skippable = features + structure + ml_models + graph_models
+    def skippable = features + structure + ml_models
     def bad_skip  = csvToList(params.skip).findAll { !skippable.contains(it) }
     if (bad_skip) {
         error("--skip names nothing that would run: ${bad_skip.join(', ')}. Skippable: ${skippable.join(', ')}.")

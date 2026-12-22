@@ -22,7 +22,7 @@ interaction (DDI)** prediction. Given one or more pre-split DDI databases
 (`train.sqlite3`, `validation.sqlite3`, and one or more `test*.sqlite3`, plus
 matching embeddings — the layout [daisybio/domainsplit](https://github.com/daisybio/domainsplit)
 publishes under `databases/`), the pipeline trains a panel of machine-learning
-and graph-based predictors, evaluates each one against every held-out test
+predictors, evaluates each one against every held-out test
 split, and produces a unified MultiQC report comparing them.
 
 A database may ship several test splits, each a `test_<variant>.sqlite3`; the
@@ -54,8 +54,7 @@ The pipeline runs the following stages:
    differs from `all`):
    - `NEURAL_NETWORK` — neural network (PyTorch + skorch).
    - `RANDOM_FOREST` — RAPIDS cuML random forest on GPU.
-4. **Graph models** (`GRAPH_MODEL`): KGIDDI, DDI parsimony, KGIDDI-random.
-   **Degree baseline** (`DEGREE_BASELINE`): score(A, B) = deg(A) × deg(B), deg =
+4. **Degree baseline** (`DEGREE_BASELINE`): score(A, B) = deg(A) × deg(B), deg =
    the family's positive DDIs in `train.csv` (unseen family 0). Model-free and
    ranking-only: it appears in every AUC/AP table and heatmap, never in an
    operating-point table, by-source rate or enrichment fit, and is never inverted.
@@ -71,7 +70,6 @@ flowchart LR
         ver[VERIFY_EMBEDDINGS]
         nn[NEURAL_NETWORK]
         rf[RANDOM_FOREST]
-        gm[GRAPH_MODEL]
         eo[EVAL_ONE]
         ev[EVALUATION]
     end
@@ -79,9 +77,8 @@ flowchart LR
     db --> feat --> nn & rf
     db --> ver --> nn & rf
     emb[(embeddings/)] --> ver
-    db --> gm
     ddi --> nn & rf
-    nn & rf & gm --> eo --> ev
+    nn & rf --> eo --> ev
     ev --> agg[COMBINE_EVAL] --> report[ddi_report.html]
 ```
 
@@ -228,16 +225,15 @@ To benchmark selected combinations, `--ml_combos esm3_embeddings,all` runs the E
 
 ### Skipping stages
 
-`--skip` accepts a comma-separated list of feature names or graph-model
-names. For example, to skip the heavy embedding-based features and the
-two parsimony graph models:
+`--skip` accepts a comma-separated list of feature or ML model
+names. For example, to skip the heavy embedding-based features:
 
 ```bash
 nextflow run . \
     -c daisybio.config \
     -profile apptainer,gpu,keep_work \
     --input /path/to/domainsplit/results/databases \
-    --skip "kgiddi,ddiparsimony,esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings"
+    --skip "esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings"
 ```
 
 ### Test profile (in-repo fixture)
@@ -260,7 +256,6 @@ Used by CI and by `nf-test`.
 | `--outdir` | `./results` | Output directory. |
 | `--modeljson` | `${projectDir}/assets` | Directory of model hyperparameter JSONs. |
 | `--skip` | `''` | Comma-separated feature/model names to skip. |
-| `--graph_models` | `kgiddi,ddiparsimony,kgiddi_random` | Graph models to run. |
 | `--machine_learning_features` | `identity,aacomp,aaencode,protdcal_per_domain,protdcal_interaction,esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings` | Feature encodings fed to the classifiers. |
 | `--published_features` | `esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings` | Of those, the ones read from `--embeddings` instead of extracted from the databases. |
 | `--structure_informed_features` | `esm3_structure_embeddings` | Published features computed with structure input: kept out of the sequence-only `all_seq` combo. Must be a subset of `--published_features`; `none` marks nothing. |
@@ -269,7 +264,7 @@ Used by CI and by `nf-test`.
 | `--machine_learning_models` | `neural_network,random_forest` | ML models to run. |
 | `--seeds` | `42` | Training seeds, comma-separated (`42,43,44`); the first is the primary seed. Each seed reaches every randomised step of its tasks, including workers in a process pool -- see [Several seeds](#several-seeds) and [Reproducibility](#reproducibility). |
 | `--allow_cpu_ml` | `false` | Let `RANDOM_FOREST` train with scikit-learn when no GPU is usable, instead of exiting 140 for a retry on another GPU node. For GPU-less machines (CI, laptops); the `test` profile sets it. |
-| `--ppi_score_cutoff` | `400` | Minimum STRING `combined_score` a PPI must reach to enter the interactome every graph model builds on. |
+| `--ppi_score_cutoff` | `400` | Minimum STRING `combined_score` a PPI must reach to count in the report's network statistics. |
 | `--mqc_order` | `null` | Comma-separated dataset order for the MultiQC reports, e.g. `random_uniform_1_1,minimal_leakage_hrni_uniform_1_10,external_test` (a dataset is `<db>_<variant>` for a `test_<variant>` split, bare `<db>` for a single `test`). Orders the per-dataset sections, the dataset tabs inside the combined plots, and the heatmap columns. A name that matches no dataset is a hard failure; a dataset missing from the list warns and is appended alphabetically. |
 | `--publish_dir_mode` | `'copy'` | Nextflow `publishDir` mode. |
 
@@ -312,10 +307,6 @@ For each database split processed, a subdirectory under `--outdir/<db_name>/`:
 │       └── model/
 ├── rf_output/
 │   └── random_forest_<feature_combo>/
-│       ├── predictions_<variant>.parquet
-│       └── model/
-├── graph_models/
-│   └── <model_name>/
 │       ├── predictions_<variant>.parquet
 │       └── model/
 └── evaluation/
@@ -381,7 +372,7 @@ A full description of each output is in [`docs/output.md`](docs/output.md).
 how much of a difference between models is training noise. Seed-dependent
 tasks run once per seed (NN / RF / SVM, the degree baseline, per-model
 evaluation; no feature encoder draws from the RNG any more); everything else runs once. The first seed is the **primary
-seed**: graph models, metadata enrichment, the ROC/PR curves, the by-source
+seed**: metadata enrichment, the ROC/PR curves, the by-source
 rates, the source-pair AUC and score-distribution sections and the pairwise
 bootstrap tests use it alone, and say so.
 
@@ -461,8 +452,7 @@ What that takes, beyond passing the seed around:
 of the model and prediction files, so a run that stops being reproducible fails
 CI. If a library bump legitimately moves the numbers, regenerate the snapshot --
 do not add exclusions to `tests/.nftignore`, which would also hide real
-regressions. Graph models are disabled in the `test` profile (they are far too
-slow for CI), so their seeding is not covered by the snapshot.
+regressions.
 
 ## Profiles
 

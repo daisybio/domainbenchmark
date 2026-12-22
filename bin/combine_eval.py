@@ -558,8 +558,7 @@ def _coverage_notes(sidecars):
     """Flag (dataset, model, source) cells scored on more or less than the source.
 
     Models do not all see the same DDIs: an ML model drops pairs whose domains
-    have no usable features, and a graph model only scores the pairs its network
-    reaches. Accuracy is computed over what each model actually scored, so a low
+    have no usable features. Accuracy is computed over what each model actually scored, so a low
     coverage cell is a weaker claim than its neighbours and has to say so.
 
     Scoring *more* than the source holds is never coverage: eval_one.py drops
