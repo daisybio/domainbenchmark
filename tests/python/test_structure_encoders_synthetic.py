@@ -229,6 +229,16 @@ def test_charge_map_known_answer(monkeypatch):
     assert vec[1] == pytest.approx(4.485, abs=1e-3)
 
 
+def test_hydrophobic_map_table_is_kyte_doolittle():
+    """The table is the published scale, not an approximation of it."""
+    from Bio.Data.IUPACData import protein_letters_3to1
+    from Bio.SeqUtils.ProtParamData import kd
+
+    table = {protein_letters_3to1[name.capitalize()]: value
+             for name, value in hydrophobic_map.KYTE_DOOLITTLE.items()}
+    assert table == kd
+
+
 def test_hydrophobic_map_known_answer(monkeypatch):
     _all_interface(monkeypatch)
     cx = _complex([_res("A", 1, "ILE", (0, 0, 0)), _res("B", 1, "ARG", (0, 9, 0))])
