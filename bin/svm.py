@@ -5,8 +5,8 @@ Structured like random_forest.py: an explicit search loop ranked by DDI-level
 AP, the same balance methods, the same probe_cuda contract. The search screens
 every candidate with one uncalibrated SVC fit and calibrates only a shortlist
 (see `SVMTrainer._search`); the calibrated winner is the final model, not refit.
-The model is a `Pipeline(StandardScaler, CalibratedClassifierCV(SVC))`: an SVM is scale-sensitive, the
-scaler is fitted on exactly the rows each fit trains on, and it is pickled with the SVC, so prediction -- including
+The model is a `CalibratedClassifierCV(Pipeline(StandardScaler, SVC))`: an SVM is scale-sensitive, each
+calibration fold and the final fit fit their own scaler on exactly their training rows, and the final one is pickled with the SVC, so prediction -- including
 --predict-only -- standardises with the training statistics. StandardScaler
 gives zero-variance columns scale 1.0, so they stay finite.
 
@@ -93,8 +93,8 @@ class SVMTrainer(DDIModelTrainer):
         # on all rows: what SVC(probability=True) did. cuML 26.10 removed that
         # flag and scikit-learn 1.9 deprecates it, both pointing here. `cv` is
         # `calibration_folds`, grouped by DDI.
-        return make_pipeline(
-            StandardScaler(), CalibratedClassifierCV(svc, method="sigmoid", cv=cv, ensemble=False)
+        return CalibratedClassifierCV(
+            make_pipeline(StandardScaler(), svc), method="sigmoid", cv=cv, ensemble=False
         )
 
     def _fit(self, params, x, y, groups=None):
