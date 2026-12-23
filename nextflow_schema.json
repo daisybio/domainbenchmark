@@ -113,7 +113,7 @@
                 },
                 "ml_combos": {
                     "type": "string",
-                    "pattern": "^\\w+(,\\w+)*$",
+                    "pattern": "^\\w+(\\.\\w+)*(,\\w+(\\.\\w+)*)*$",
                     "description": "Run only these generated ML combination IDs, for example esm3_embeddings,all. By default run every combination."
                 },
                 "machine_learning_models": {
@@ -142,7 +142,7 @@
                 "large_features": {
                     "type": "string",
                     "default": "identity,esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings",
-                    "pattern": "^(\\s*\\w+\\s*)(,\\s*\\w+\\s*)*$",
+                    "pattern": "^(\\s*\\w+(\\.\\w+)*\\s*)(,\\s*\\w+(\\.\\w+)*\\s*)*$",
                     "description": "Comma-separated list of features whose embedding dim makes feature-extraction / NN / RF tasks need the heavy memory-time envelope (160 GB, 36 h) instead of the default one (40 GB, 12 h). Applied by the withName rules in conf/modules.config.",
                     "fa_icon": "fas fa-weight-hanging"
                 },
