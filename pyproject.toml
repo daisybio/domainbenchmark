@@ -1,5 +1,8 @@
 [tool.pytest.ini_options]
 markers = ["fast: quick unit tests run by the Stop hook (see tests/python/conftest.py)"]
+# mutmut's scratch copy holds mutated sources; collecting it would run the
+# test suite against them.
+norecursedirs = ["mutants", ".nf-test", "work"]
 
 [tool.mutmut]
 source_paths = ["bin"]
@@ -8,4 +11,4 @@ pytest_add_cli_args = ["-m", "fast"]
 # The tests read fixtures and the feature-variant registry from outside bin/;
 # without these the mutants/ copy fails at collection and every mutant is
 # reported "not checked", which scores 1.00 on nothing.
-also_copy = ["assets", "tests/data", "conf", "nextflow.config"]
+also_copy = ["assets", "modules", "tests/data", "conf", "nextflow.config"]
