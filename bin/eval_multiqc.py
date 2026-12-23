@@ -85,6 +85,11 @@ _LEAD = {
     "Samples": ("Test pairs this model scored.", _COUNT),
     "Prevalence": ("Fraction of positives among the scored test pairs.", _RATE),
 }
+#: Displayed header where the data key alone would not say which quantity the
+#: column holds. "Prevalence" shares its tables with "Catalogue density", and
+#: the two differ by orders of magnitude (ADR 0009); the key stays as it is,
+#: because combine_eval.py and the sidecars read it.
+COLUMN_TITLES = {"Prevalence": "Test prevalence"}
 #: Column -> (description, header config), in table order.
 PRIMARY_HEADERS = {**_LEAD, **{
     f"Status ({_P})": ("'resolvable', or 'indicative: < 100 validation negatives'.", _TEXT),
@@ -127,7 +132,7 @@ PRIOR_COLS = tuple(PRIOR_HEADERS)
 
 
 def _headers(spec, seed_cols=()) -> dict:
-    out = {c: {"title": c, "description": d, **cfg} for c, (d, cfg) in spec.items()}
+    out = {c: {"title": COLUMN_TITLES.get(c, c), "description": d, **cfg} for c, (d, cfg) in spec.items()}
     for c in seed_cols:
         out[c] = {"title": c, "description": "Sample SD over seeds." if c.endswith(" SD")
                   else "Seeds this model has / seeds requested.", "scale": False}
@@ -527,7 +532,7 @@ def write_multiqc_json_metrics(
                 "format": "{:,.0f}",
             },
             "Prevalence": {
-                "title": "Prevalence",
+                "title": "Test prevalence",
                 "description": "Fraction of positives among the pairs this "
                 "model scored -- the AP of a no-skill ranker.",
                 "scale": False,

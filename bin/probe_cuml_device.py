@@ -16,12 +16,14 @@ re-transfers the whole matrix per fit.
 Nothing here is optimised. It deliberately mirrors what
 `RandomForestTrainer._search` does: same estimator class, `n_streams=1`,
 `random_state` from `--seed`, candidates drawn by `ParameterSampler` from
-`assets/RandomForest.json`, and `predict_proba(...)[:, 1]` as the observable.
-The real search draws `search_parameters.models_to_evaluate` candidates per
-balance method, and today only `downsample` is in the grid, so the fit count
-the extrapolation below reports is read from `--grid`, not hardcoded
+`assets/RandomForest.json`, and `predict_proba(...)[:, 1]` as the observable
 (that is what `average_precision_score` ranks candidates on, so it is the thing
 that must not move).
+
+The real search draws `search_parameters.models_to_evaluate` candidates per
+balance method, and today only `downsample` is in the grid, so the fit count
+the extrapolation at the end reports is read from `--grid` rather than
+hardcoded.
 
 Run on a GPU node, inside the GPU container:
 

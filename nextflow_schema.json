@@ -190,7 +190,7 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Let GPU-only ML models fall back to a CPU implementation instead of failing.",
-                    "help_text": "NN, RF and SVM all train on the GPU (RF and SVM with cuML, the NN with PyTorch) and normally exit with retry code 140 when their CUDA smoke test fails, so Nextflow reschedules the task onto a healthy GPU node. Set this on GPU-less machines (CI, laptops) to train with scikit-learn on the CPU instead. Leave it off for real runs: a CPU fit of the full grid is orders of magnitude slower, and the fallback would mask a broken GPU node.",
+                    "help_text": "NN, RF and SVM all train on the GPU (RF and SVM with cuML, the NN with PyTorch) and normally exit with retry code 140 when their CUDA smoke test fails, so Nextflow reschedules the task onto a healthy GPU node. Set this on GPU-less machines (CI, laptops) to train on the CPU instead: RF and SVM then use scikit-learn, the NN stays on PyTorch and selects the CPU device. Leave it off for real runs: a CPU fit of the full grid is orders of magnitude slower, and the fallback would mask a broken GPU node.",
                     "fa_icon": "fas fa-microchip"
                 }
             }

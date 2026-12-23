@@ -71,8 +71,7 @@ scored by the same trained model. A database with a single `test.sqlite3`
     were chosen, and a `thresholds` block with the two validation operating
     points: `fpr0.01` — the smallest threshold with validation FPR ≤ 0.01, the
     primary point — and `universe_prior` — the MCC optimum at the scenario
-    prevalence π = train positives / possible pairs of train domains, i.e.
-    catalogue density. Each carries `resolvable`, by a different rule:
+    catalogue density = train positives / possible pairs of train domains. Each carries `resolvable`, by a different rule:
     `fpr0.01` is resolvable when validation has ≥ 100 negatives (so the budget
     allows at least one false positive); `universe_prior` is resolvable only
     when its optimum has ≥ 1 validation false positive — on any split size it is
@@ -109,9 +108,10 @@ scored by the same trained model. A database with a single `test.sqlite3`
     operating-point tables, "Operating point: validation FPR ≤ 0.01" (status,
     validation negatives, validation FPR/TPR, scored test positives/negatives,
     realised test FPR/TPR/precision, TP/FP/TN/FN, accuracy, balanced accuracy,
-    F1, MCC) and "Scenario: universe-prior threshold" (status, π catalogue
+    F1, MCC) and "Scenario: universe-prior threshold" (status, catalogue
     density, validation and test FPR/TPR, test precision, its own
-    TP/FP/TN/FN, and π-precision with a note saying why a cell is blank).
+    TP/FP/TN/FN, and the catalogue-density precision with a note saying why a
+    cell is blank).
     Every thresholded column names its point. 'Indicative' marks a point
     resolved on too few validation negatives (`fpr0.01`) or without a
     validation false positive (`universe_prior`). Each model's JSON under
@@ -146,7 +146,8 @@ scored by the same trained model. A database with a single `test.sqlite3`
     seeds". The metric tables then hold means over seeds (counts too) plus
     `Seeds`, `ROC AUC SD`, `PR AP SD`, `ROC AUC min–max` and `<rate> SD` for
     every thresholded rate; a status reads "resolved in k/n seeds", and
-    π-precision is shown only if it is defined in every seed. Curves,
+    the catalogue-density precision is shown only if it is defined in every
+    seed. Curves,
     coverage, by-source rates, the source sections, pairwise tests and
     enrichment are the primary (first) seed's.
   - With `--metadata` only: `enrichment.json`, the enrichment inputs of this

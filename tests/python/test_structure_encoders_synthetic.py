@@ -245,6 +245,13 @@ def test_hydrophobic_map_known_answer(monkeypatch):
     assert hydrophobic_map.encode(cx)[1] == pytest.approx(20 - 9 * 19 / 10.6)
 
 
+def test_hydrophobic_map_known_answer_for_the_corrected_residues(monkeypatch):
+    """LEU 3.8 and TRP -0.9: the two entries that were wrong (ADR 0005)."""
+    _all_interface(monkeypatch)
+    cx = _complex([_res("A", 1, "LEU", (0, 0, 0)), _res("B", 1, "TRP", (0, 9, 0))])
+    assert hydrophobic_map.encode(cx)[1] == pytest.approx(20 - 4.7 * 19 / 10.6)
+
+
 @pytest.mark.parametrize("module", [charge_map, hydrophobic_map])
 def test_maps_swap_permutes(monkeypatch, module):
     _all_interface(monkeypatch)

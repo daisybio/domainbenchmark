@@ -92,11 +92,16 @@ def load_ppi(path_to_database: Path) -> pd.DataFrame:
     # `pd.to_numeric` turns "inf" and "-inf" into floats, so a finiteness test
     # has to follow the coercion: an infinite score passes or fails every cutoff
     # regardless of the confidence the database meant to record.
-    bad = raw_score[score.isna() | ~np.isfinite(score)]
+    invalid = score.isna() | ~np.isfinite(score)
+    bad = raw_score[invalid]
     if len(bad):
+        rows = [f"{a}-{b}={s}" for a, b, s in zip(ppi_df.loc[invalid, "protein_1"],
+                                                  ppi_df.loc[invalid, "protein_2"],
+                                                  bad.astype(str))]
         raise ValueError(
             f"{path_to_database}: {len(bad)} of {len(ppi_df)} "
             "protein_protein_interaction rows have a score that is not a finite number "
+            f"(rows: {sorted(rows)[:5]}) "
             f"(examples: {sorted(set(bad.astype(str)))[:5]}), so no confidence "
             "cutoff can be applied to this interactome. Check "
             "`SELECT typeof(score), count(*) FROM protein_protein_interaction "

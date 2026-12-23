@@ -388,10 +388,10 @@ With more than one seed:
   `PR AP SD` and `ROC AUC min–max`. The 95 % CI stays the primary seed's
   bootstrap CI (test-set sampling); the SD is training variance across seeds.
   The two are different sources of error and are not added. The combined
-  heatmap CI cells read `0.734 [0.71, 0.75] · n=… · π=… ± 0.004 over 3 seeds`;
+  heatmap CI cells read `0.734 [0.71, 0.75] · n=… · test prevalence=… ± 0.004 over 3 seeds`;
 - the two operating-point tables show means over seeds (counts too) with a
   `<rate> SD` per thresholded rate; a point's status reads "resolved in k/n
-  seeds", and π-precision appears only if it is defined in every seed;
+  seeds", and the catalogue-density precision appears only if it is defined in every seed;
 - a **Per-seed results** table (also `seed_metrics.json`) lists every
   (model, seed), including both operating points' status, rates and counts at
   that seed's own thresholds;
