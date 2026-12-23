@@ -66,12 +66,15 @@ PRIMARY_CAVEAT = (
     "depend on the scored population, which differs between models (Pairs)."
 )
 PRIOR_CAVEAT = (
-    "MCC-optimal threshold at π = positive train DDIs / possible train family "
-    "pairs. π is the density of the known catalogue, not the true rate of "
-    "interacting pairs, so this point and its π-precision are scenarios, not "
-    "measurements. 'Indicative' = no validation negative lies at or above the "
-    "threshold, so its FPR is only bounded. π-precision is the precision these "
-    "test rates would give at prevalence π; the note says why a cell is blank."
+    "MCC-optimal threshold at the catalogue density = positive train DDIs / "
+    "possible train family pairs. The catalogue density is the density of the "
+    "known catalogue, not the true rate of interacting pairs, so this point and "
+    "its catalogue-density precision are scenarios, not measurements. "
+    "'Indicative' = no validation negative lies at or above the threshold, so "
+    "its FPR is only bounded. Catalogue-density precision is the precision "
+    "these test rates would give at that density; the note says why a cell is "
+    "blank. It is not the prevalence of the scored test set, which the "
+    "confidence-interval cells report as the test prevalence."
 )
 
 _P, _S = "val FPR≤0.01", "prior scenario"
@@ -104,7 +107,7 @@ PRIMARY_HEADERS = {**_LEAD, **{
 }}
 PRIOR_HEADERS = {**_LEAD, **{
     f"Status ({_S})": ("'resolvable', or 'indicative: no validation false positive'.", _TEXT),
-    "π catalogue density": ("Positive train DDIs / possible train family pairs.", {"scale": False, "format": "{:,.2e}"}),
+    "Catalogue density": ("Positive train DDIs / possible train family pairs.", {"scale": False, "format": "{:,.2e}"}),
     f"Val FPR ({_S})": ("Validation FPR at the scenario threshold.", _RATE),
     f"Val TPR ({_S})": ("Validation TPR at the scenario threshold.", _RATE),
     f"Test FPR ({_S})": ("Share of the scored test negatives at or above the threshold.", _RATE),
@@ -114,9 +117,10 @@ PRIOR_HEADERS = {**_LEAD, **{
     "FP (prior)": ("False positives on test.", _COUNT),
     "TN (prior)": ("True negatives on test.", _COUNT),
     "FN (prior)": ("False negatives on test.", _COUNT),
-    f"π-precision ({_S})": ("TPR·π / (TPR·π + FPR·(1−π)) from the realised test rates: "
-                            "the precision at prevalence π. A scenario.", _RATE),
-    "π-precision note": ("Why the π-precision cell is blank.", _TEXT),
+    f"Catalogue-density precision ({_S})": (
+        "TPR·d / (TPR·d + FPR·(1−d)) from the realised test rates, where d is the "
+        "catalogue density: the precision at that density. A scenario.", _RATE),
+    "Catalogue-density precision note": ("Why the catalogue-density precision cell is blank.", _TEXT),
 }}
 PRIMARY_COLS = tuple(PRIMARY_HEADERS)
 PRIOR_COLS = tuple(PRIOR_HEADERS)
@@ -185,7 +189,7 @@ def parse_arguments():
         "--db_id",
         default=None,
         help="Database this dataset belongs to (default: --db_name). Recorded in "
-             "source_accuracy.json for combine_eval.py's per-variant pooling.",
+             "source_accuracy.json for combine_eval.py's pooling by class ratio.",
     )
     p.add_argument(
         "--variant",
@@ -297,7 +301,11 @@ def write_multiqc_json_database_analysis(db_analysis, outdir, db_name) -> None:
         for interaction_type in ["ppi", "ddi"]:
             network_data = db_data[f"{interaction_type}_network_data"]
             interaction_counts = db_data[f"{interaction_type}_interaction_counts"]
-            key = f"{db_type.upper()} - {interaction_type.upper()}"
+            # The DDI graph holds every labelled pair, negatives included, so
+            # its nodes and edges are not an interaction network the way the
+            # PPI row's are; the row name says which it is.
+            key = (f"{db_type.upper()} - DDIs (labelled pairs: positive + negative)"
+                   if interaction_type == "ddi" else f"{db_type.upper()} - PPI")
             if interaction_type == "ppi":
                 # Only PPIs at or above params.ppi_score_cutoff are counted,
                 # and the row says so, since the split database holds more than that.
@@ -690,7 +698,7 @@ def write_multiqc_json_metrics(
             # Each (model, seed) is thresholded at its own fitted operating point.
             spread=THRESHOLDED_COLS,
             status_cols=(f"Status ({_P})", f"Status ({_S})"),
-            require_all={f"π-precision ({_S})": "π-precision note"},
+            require_all={f"Catalogue-density precision ({_S})": "Catalogue-density precision note"},
         )
     seed_note = (means_note + " Counts are per-seed means. `<metric> SD` is the "
                  "sample SD over seeds." if seed_sets else "")

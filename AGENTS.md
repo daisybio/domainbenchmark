@@ -5,8 +5,8 @@ Nextflow DSL2 pipeline (nf-core/tools 4.0.2 template) that benchmarks domain-dom
 Run from the repo root. Executor, queues, workDir and GPU `clusterOptions` come from the `-c` site config (`daisybio.config`, not in this repo); `conf/base.config` must never mention a queue.
 
 ```bash
-# full run (cluster). A samplesheet input also needs --embeddings and --structures.
-nextflow run . --input my_samplesheet.csv --embeddings <domainsplit>/results/embeddings --structures <domainsplit>/results/structures/structures.h5 -c daisybio.config -profile apptainer,gpu,keep_work -resume
+# full run (cluster). A samplesheet input also needs --embeddings, --structures, --metadata and --structure_coverage (or `none`): its rows may name several domainsplit runs, so nothing is derived.
+nextflow run . --input my_samplesheet.csv --embeddings <domainsplit>/results/embeddings --structures <domainsplit>/results/structures/structures.h5 --metadata <domainsplit>/results/metadata --structure_coverage <domainsplit>/results/reports/structure_coverage_balance.tsv -c daisybio.config -profile apptainer,gpu,keep_work -resume
 # same, from a domainsplit output directory (embeddings, structures, metadata are derived beside databases/)
 nextflow run . --input <domainsplit>/results/databases -c daisybio.config -profile apptainer,gpu,keep_work -resume
 
