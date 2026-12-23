@@ -88,6 +88,18 @@ def build_table(domain_md, ddi_md, instances):
     # min / max over the DDI's two domains (NaN if either is unknown).
     split_instances = set(inst["instance_1"]) | set(inst["instance_2"])
     dom = domain_md[domain_md["instance_id"].isin(split_instances)]
+    # The split states each instance's family, so the mapping in the metadata
+    # file is checked against it rather than trusted: a row filed under the
+    # wrong family would be averaged into that family's means and leave every
+    # column populated. The DDI level already does this for its pfam columns.
+    instance_domain = dict(zip(inst["instance_1"], inst["domain_1"]))
+    instance_domain.update(zip(inst["instance_2"], inst["domain_2"]))
+    mismatched = [(i, p, instance_domain[i]) for i, p in zip(dom["instance_id"], dom["pfam_id"])
+                  if p != instance_domain[i]]
+    if mismatched:
+        raise SystemExit(f"[metadata] domain_metadata.csv: {len(mismatched)} row(s) whose pfam_id is not "
+                         f"the family the split gives that instance (instance_id, pfam_id, split pfam_id), "
+                         f"e.g. {mismatched[:5]}")
     dom_cols = _numeric_columns(domain_md, DOMAIN_ID_COLS, "domain_metadata.csv")
     per_domain = dom.groupby("pfam_id")[dom_cols].mean()
     a = per_domain.reindex(table["domain_a"]).to_numpy(dtype=float)
@@ -105,6 +117,16 @@ def build_table(domain_md, ddi_md, instances):
         members = {tuple(sorted(p)) for p in zip(inst["instance_1"], inst["instance_2"])}
         keep = [tuple(sorted(p)) in members for p in zip(ddi_md["instance_id_a"], ddi_md["instance_id_b"])]
         ddi = _canonical(ddi_md[keep], "pfam_id_a", "pfam_id_b")
+        # One row per unordered instance pair. A pair listed twice, for example
+        # once in each orientation, would be weighted twice in the mean below
+        # while the coverage count, which is over unordered pairs, still calls
+        # the DDI complete.
+        pair_keys = [tuple(sorted(p)) for p in zip(ddi["instance_id_a"], ddi["instance_id_b"])]
+        repeated = sorted({p for p in pair_keys if pair_keys.count(p) > 1})
+        if repeated:
+            raise SystemExit(f"[metadata] ddi_metadata.csv: {len(repeated)} instance pair(s) appear in more "
+                             f"than one row, so their values would be weighted more than once, "
+                             f"e.g. {repeated[:5]}")
         # The instance pair is the join key; its Pfam columns must agree with it.
         pair_domains = {tuple(sorted(p)): (a, b) for p, a, b in
                         zip(zip(inst["instance_1"], inst["instance_2"]), inst["domain_a"], inst["domain_b"])}
