@@ -16,7 +16,10 @@ re-transfers the whole matrix per fit.
 Nothing here is optimised. It deliberately mirrors what
 `RandomForestTrainer._search` does: same estimator class, `n_streams=1`,
 `random_state` from `--seed`, candidates drawn by `ParameterSampler` from
-`assets/RandomForest.json`, and `predict_proba(...)[:, 1]` as the observable
+`assets/RandomForest.json`, and `predict_proba(...)[:, 1]` as the observable.
+The real search draws `search_parameters.models_to_evaluate` candidates per
+balance method, and today only `downsample` is in the grid, so the fit count
+the extrapolation below reports is read from `--grid`, not hardcoded
 (that is what `average_precision_score` ranks candidates on, so it is the thing
 that must not move).
 
@@ -72,8 +75,8 @@ def main():
     ap.add_argument("--opt_rows", type=int, default=13903,
                     help="validation rows (13903 = the real external_test value)")
     ap.add_argument("--candidates", type=int, default=5,
-                    help="how many grid candidates to time; the real search runs 67 per "
-                         "balance method")
+                    help="how many grid candidates to time; the real search runs "
+                         "search_parameters.models_to_evaluate of --grid per balance method")
     ap.add_argument("--seed", type=int, default=42,
                     help="one of params.seeds, so the estimator is configured as in production")
     ap.add_argument("--grid", type=Path,
@@ -94,7 +97,11 @@ def main():
     free, total = cp.cuda.runtime.memGetInfo()
     print(f"GPU: {cp.cuda.Device().id}  VRAM free {_fmt_bytes(free)} of {_fmt_bytes(total)}")
 
-    grid = json.loads(args.grid.read_text())["model_parameters"]
+    config = json.loads(args.grid.read_text())
+    grid = config["model_parameters"]
+    real_candidates = config["search_parameters"]["models_to_evaluate"]
+    n_balance = len(grid.get("balance_method", ["downsample"]))
+    real_fits = real_candidates * n_balance
     grid = {k: v for k, v in grid.items() if k != "balance_method"}
     candidates = list(ParameterSampler(grid, args.candidates, random_state=args.seed))
 
@@ -189,8 +196,8 @@ def main():
     if host_s > 0:
         print(f"  transfer share of the search       : "
               f"{100.0 * (host_s - dev_s) / host_s:5.1f}%")
-    print(f"  extrapolated saving over 201 fits  : {per_cand * 201 / 60:.1f} min "
-          "(the real search is 67 candidates x 3 balance methods)")
+    print(f"  extrapolated saving over {real_fits} fits  : {per_cand * real_fits / 60:.1f} min "
+          f"(the real search is {real_candidates} candidates x {n_balance} balance method(s))")
 
     print("\n--- verdict ---")
     if not all_equal:

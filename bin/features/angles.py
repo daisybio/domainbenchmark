@@ -2,13 +2,14 @@
 """Backbone dihedral (phi or psi) distribution over both chains.
 
 sin and cos pooled separately (angles are circular). Angles that do not exist
-(chain termini, chain breaks with C-N > 2 A) are excluded. Symmetric, 12 values.
+(chain termini, chain breaks with C-N >= 2 A) are excluded. Symmetric, 12 values.
 """
 import numpy as np
 
 from features import structure_utils as su
 
-MAX_PEPTIDE_BOND = 2.0  # A; the real C-N bond is ~1.33
+MAX_PEPTIDE_BOND = 2.0  # A; the real C-N bond is ~1.33. The test is strict
+                        # (< 2.0), so exactly 2.0 A counts as a break.
 
 
 def _dihedral(p0, p1, p2, p3):

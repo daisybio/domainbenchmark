@@ -27,7 +27,12 @@ def canonical_pair(domain_a, domain_b):
 
 def load_ppi(path_to_database: Path) -> pd.DataFrame:
     """
-    Load protein-protein interaction data from the SQLite database and save to CSV.
+    Load the protein-protein interactions of one split database.
+
+    Returns a DataFrame with `protein_1`, `protein_2` and a numeric `score`,
+    one row per stored interaction; nothing is written to disk. A row whose
+    protein id does not resolve, or whose score is not a finite number, raises
+    instead of being dropped (see the two checks below).
 
     `score` comes back as a **numeric** column or not at all. It was not always
     numeric in the database: domainsplit used to declare
