@@ -37,10 +37,19 @@ def test_load_ppi_rejects_a_score_that_is_not_a_finite_number(tmp_path, bad):
         load_ppi(_ppi_database(tmp_path / "bad.sqlite3", [900, bad]))
 
 
+def test_load_ppi_names_a_null_protein_id(tmp_path):
+    path = _ppi_database(tmp_path / "null.sqlite3", [900, 400])
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE protein_protein_interaction SET protein_id_a = NULL "
+                     "WHERE protein_id_b = 1")
+    with pytest.raises(ValueError, match=r"1 of 2 .*ids: \['NULL'\]"):
+        load_ppi(path)
+
+
 def test_load_ppi_rejects_an_unresolved_protein_id(tmp_path):
     path = _ppi_database(tmp_path / "missing.sqlite3", [900, 400])
     with sqlite3.connect(path) as conn:
         conn.execute("UPDATE protein_protein_interaction SET protein_id_b = 9876 "
                      "WHERE protein_id_a = 1")
-    with pytest.raises(ValueError, match=r"1 of 2 .*ids: \[9876\]"):
+    with pytest.raises(ValueError, match=r"1 of 2 .*ids: \['9876'\]"):
         load_ppi(path)

@@ -187,24 +187,32 @@ def test_A6(tmp_path):
         ("masked", None, seq | {"identity"}, {esm}, ["--structure_coverage", coverage]),
         ("missing", "aacomp", {"aacomp"}, set(), ["--embeddings", empty]),
     ]:
+        published_names = {"esm3_embeddings"} if published else set()
         tasks = stub(tmp_path / case, *(["--ml_combos", combo] if combo else []), *extra)
         pre = [p for name, p in tasks if name == "PREFLIGHT (random)"]
         assert len(pre) == 1, case
         script = (pre[0] / ".command.sh").read_text()
-        match = re.search(r"\bstructure=(\S*)", script)
-        assert match, script
+        spec = {key: re.search(rf"\b{key}=(\S*)", script) for key in ("structure", "extracted", "combos")}
+        assert all(spec.values()), script
+        listed = {key: set(m[1].split(",")) - {"", "none"} for key, m in spec.items()}
         actual = {
             "extraction": {name.split("(random_")[1][:-1] for name, _ in tasks
                            if name.startswith("FEATURE_EXTRACTION_ONE (random_")},
-            "structure": set(match[1].split(",")) - {"", "none"},
+            "structure": listed["structure"],
+            "preflight_extracted": listed["extracted"],
+            "preflight_combo_features": {f for combo in listed["combos"] for f in combo.split("+")},
             "preflight": {f.name for f in (pre[0] / "published").glob("*.h5")},
             "verification": {f.name for name, p in tasks if name == "VERIFY_EMBEDDINGS (random)"
                              for f in p.glob("*.h5")},
         }
+        selected = expected | published_names
         assert actual == {
             "extraction": {f"{feature}_{split}" for feature in expected
                            for split in ("train", "validation", "test_balanced", "test_realistic")},
-            "structure": expected & structure, "preflight": published, "verification": published,
+            "structure": expected & structure,
+            "preflight_extracted": expected - structure,
+            "preflight_combo_features": selected,
+            "preflight": published, "verification": published,
         }, case
 
 

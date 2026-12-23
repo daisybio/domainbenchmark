@@ -142,11 +142,14 @@ def test_domain_metadata_pfam_must_match_the_split():
         create_metadata.build_table(dom, ddi, inst)
 
 
-def test_a_repeated_instance_pair_fails_metadata():
+@pytest.mark.parametrize("in_split", [True, False])
+def test_a_repeated_instance_pair_fails_metadata(in_split):
+    """Also when the pair belongs to another split: the file is read for those too."""
     dom, ddi = _tables()
     inst = _instances()
     members = {tuple(sorted(p)) for p in zip(inst.instance_1, inst.instance_2)}
-    row = next(i for i, p in enumerate(zip(ddi.instance_id_a, ddi.instance_id_b)) if tuple(sorted(p)) in members)
+    row = next(i for i, p in enumerate(zip(ddi.instance_id_a, ddi.instance_id_b))
+               if (tuple(sorted(p)) in members) == in_split)
     doubled = pd.concat([ddi, ddi.iloc[[row]]], ignore_index=True)
     with pytest.raises(SystemExit, match="appear in more than one row"):
         create_metadata.build_table(dom, doubled, inst)

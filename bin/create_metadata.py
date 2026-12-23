@@ -24,6 +24,7 @@ refits it per model on that model's rows. Slopes are per SD of this table.
 """
 
 import argparse
+import collections
 import json
 import os
 
@@ -92,14 +93,17 @@ def _check_domain_families(dom, inst):
 
 
 def _check_one_row_per_pair(ddi):
-    """One row per unordered instance pair.
+    """One row per unordered instance pair, over the whole file.
 
     A pair listed twice, for example once in each orientation, is weighted
     twice in the mean, while the coverage count, which is over unordered
-    pairs, still calls the DDI complete.
+    pairs, still calls the DDI complete. The whole file is checked, not only
+    the rows of this split: a duplicate anywhere means the export is wrong,
+    and the same file is read again for every other split (ADR 0008).
     """
     pair_keys = [tuple(sorted(p)) for p in zip(ddi["instance_id_a"], ddi["instance_id_b"])]
-    repeated = sorted({p for p in pair_keys if pair_keys.count(p) > 1})
+    counts = collections.Counter(pair_keys)
+    repeated = sorted(p for p, n in counts.items() if n > 1)
     if repeated:
         raise SystemExit(f"[metadata] ddi_metadata.csv: {len(repeated)} instance pair(s) appear in more "
                          f"than one row, so their values would be weighted more than once, "
@@ -132,6 +136,7 @@ def build_table(domain_md, ddi_md, instances):
 
     # DDI level: the metadata rows of this split's instance pairs, either orientation.
     if len(ddi_md):
+        _check_one_row_per_pair(ddi_md)
         ddi_cols = _numeric_columns(ddi_md, DDI_ID_COLS, "ddi_metadata.csv")
         clash = set(ddi_cols) & set(table.columns)
         if clash:
@@ -139,7 +144,6 @@ def build_table(domain_md, ddi_md, instances):
         members = {tuple(sorted(p)) for p in zip(inst["instance_1"], inst["instance_2"])}
         keep = [tuple(sorted(p)) in members for p in zip(ddi_md["instance_id_a"], ddi_md["instance_id_b"])]
         ddi = _canonical(ddi_md[keep], "pfam_id_a", "pfam_id_b")
-        _check_one_row_per_pair(ddi)
         # The instance pair is the join key; its Pfam columns must agree with it.
         pair_domains = {tuple(sorted(p)): (a, b) for p, a, b in
                         zip(zip(inst["instance_1"], inst["instance_2"]), inst["domain_a"], inst["domain_b"])}

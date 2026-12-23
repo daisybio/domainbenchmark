@@ -66,8 +66,12 @@ def load_ppi(path_to_database: Path) -> pd.DataFrame:
     # inner join would report a smaller interactome and no reason for it.
     unresolved = ppi_df["protein_1"].isna() | ppi_df["protein_2"].isna()
     if unresolved.any():
-        missing = sorted({int(i) for side, column in (("protein_1", "protein_id_a"),
-                                                      ("protein_2", "protein_id_b"))
+        # str(), not int(): the id may be NULL (which pandas reads as NaN), or
+        # any class the typeless column accepted, and the message has to name
+        # it either way.
+        missing = sorted({"NULL" if pd.isna(i) else str(i)
+                          for side, column in (("protein_1", "protein_id_a"),
+                                               ("protein_2", "protein_id_b"))
                           for i in ppi_df.loc[ppi_df[side].isna(), column]})
         raise ValueError(
             f"{path_to_database}: {int(unresolved.sum())} of {len(ppi_df)} "
