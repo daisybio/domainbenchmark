@@ -483,6 +483,17 @@ def threshold_at_prior(y_true, y_score, pi: float) -> dict:
     }
 
 
+def selection_population(validation_balanced: bool) -> str:
+    """What `selection.population` of model_parameters.json describes.
+
+    The validation block is downsampled per DDI when the balance method is, so
+    "every validation DDI" would be wrong for exactly those runs.
+    """
+    scope = ("a per-DDI 1:1 downsample of the validation DDIs this combo resolves"
+             if validation_balanced else "every validation DDI this combo resolves")
+    return f"{scope}; same- and different-family pooled"
+
+
 def read_thresholds(model_parameters: dict, source) -> dict:
     """The two operating-point thresholds of a trained model, or a clear error."""
     block = model_parameters.get("thresholds")
@@ -1439,10 +1450,7 @@ class DDIModelTrainer(ABC):
             "split": args.val_split,
             "validation_balanced": bool(balance_opt_set),
             "aggregation": "mean over instance rows and both orientations",
-            "population": ("a per-DDI 1:1 downsample of the validation DDIs this combo resolves"
-                           if balance_opt_set else
-                           "every validation DDI this combo resolves") +
-                          "; same- and different-family pooled",
+            "population": selection_population(bool(balance_opt_set)),
             "n_pos": int((val_true == 1).sum()),
             "n_neg": int((val_true == 0).sum()),
             "n_same_family": int((opt_agg["domain_a"] == opt_agg["domain_b"]).sum()),

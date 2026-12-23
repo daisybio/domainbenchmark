@@ -256,3 +256,9 @@ def test_prepared_split_matches_hdf5_for_each_seed(tmp_path):
     assert {d.name for d in (staged / "matrices/test").iterdir()} == {"full", "seed42", "seed43"}
     with pytest.raises(ValueError, match="feature order"):
         ml.load_embedding_data(staged, ["different"], ddi, "test")
+
+
+def test_selection_population_names_the_downsample():
+    assert "every validation DDI" in ml.selection_population(False)
+    assert "1:1 downsample" in ml.selection_population(True)
+    assert all("same- and different-family pooled" in ml.selection_population(b) for b in (False, True))

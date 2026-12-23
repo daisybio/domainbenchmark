@@ -134,6 +134,24 @@ def test_one_empty_column_fails_metadata():
         create_metadata.build_table(dom, ddi, _instances())
 
 
+def test_domain_metadata_pfam_must_match_the_split():
+    dom, ddi = _tables()
+    inst = _instances()
+    dom.loc[dom.instance_id == inst.iloc[0].instance_1, "pfam_id"] = "PF99999"
+    with pytest.raises(SystemExit, match="not the family the split gives that instance"):
+        create_metadata.build_table(dom, ddi, inst)
+
+
+def test_a_repeated_instance_pair_fails_metadata():
+    dom, ddi = _tables()
+    inst = _instances()
+    members = {tuple(sorted(p)) for p in zip(inst.instance_1, inst.instance_2)}
+    row = next(i for i, p in enumerate(zip(ddi.instance_id_a, ddi.instance_id_b)) if tuple(sorted(p)) in members)
+    doubled = pd.concat([ddi, ddi.iloc[[row]]], ignore_index=True)
+    with pytest.raises(SystemExit, match="appear in more than one row"):
+        create_metadata.build_table(dom, doubled, inst)
+
+
 def test_ddi_metadata_pfam_must_match_instance_pair():
     dom, ddi = _tables()
     inst = _instances()
