@@ -372,7 +372,7 @@ ALL_SOURCES = "ALL"
 #: group. Not an ensemble, and it moves when a model is added or removed.
 AVERAGE_CAT = "Mean over shown models"
 
-#: Extra tabs: datasets pooled per test variant, as an unweighted macro mean of
+#: Extra tabs: datasets pooled per class ratio, as an unweighted macro mean of
 #: per-dataset accuracy. Summing counts let the largest dataset dominate and
 #: counted overlapping datasets (e.g. `<db>` and `<db>_hrni`, same test pairs)
 #: twice.
@@ -464,7 +464,7 @@ def _combine_datasets(sidecars, label=None):
             "totals": totals, "models": models}
 
 
-def _pool_by_variant(sidecars):
+def _pool_by_ratio(sidecars):
     """`Combined_<ratio>` for every pool key (see `pool_key`) held by at least two datasets.
 
     With one dataset a pool would repeat that dataset's tab under another
@@ -500,9 +500,10 @@ def _pool_description(pools):
     )
     return (
         "<p><b>Pooled tabs</b> are the unweighted mean (macro-average) of each "
-        "model's per-dataset rate over these datasets (one per test variant held "
-        "by at least two datasets; single-<code>test</code> datasets join "
-        f"none):</p><ul>{items}</ul>"
+        "model's per-dataset rate over these datasets (one pool per class ratio, "
+        "so variants that differ only in how their negatives were drawn share "
+        "one; a ratio held by a single dataset gets none):</p>"
+        f"<ul>{items}</ul>"
     )
 
 
@@ -647,7 +648,7 @@ def source_accuracy_bargraph(sidecars, outdir, dataset_order=None, seed_note="")
     # size. Taken from all of them at once rather than from one pool, which
     # would leave out a source only the other variant carries.
     source_order = _source_order(_combine_datasets(sidecars)["totals"])
-    pools = _pool_by_variant(sidecars)
+    pools = _pool_by_ratio(sidecars)
     real_sidecars = sidecars
     sidecars = sidecars + pools
 
@@ -964,12 +965,16 @@ def model_performance_heatmap(combined_metrics, outdir, dataset_order=None, eval
         return None
 
     def _cell(value, ci, n=None, pi=None, extra=""):
-        """`0.734 [0.71, 0.75] · n=11,662 · π=0.091` (+ extra)."""
+        """`0.734 [0.71, 0.75] · n=11,662 · test prevalence=0.091` (+ extra).
+
+        The prevalence of the scored test pairs, not the catalogue density the
+        prior tables call by name: the two differ by orders of magnitude.
+        """
         text = f"{value:.3f} {ci}".strip() if value is not None else (ci or "")
         if n is not None:
             text += f" · n={int(n):,}"
         if pi is not None:
-            text += f" · π={pi:.3f}"
+            text += f" · test prevalence={pi:.3f}"
         return text + extra
 
     def _seed_extra(row, sd_col):
@@ -1363,7 +1368,7 @@ def write_test_set_shift_blocks(sidecars, outdir, dataset_order=None) -> list:
                 "Relation": _relation(row),
                 "Pos 1:1 / 1:k": f"{row['n_ref_pos']:,} / {row['n_pos']:,}",
                 "Neg 1:1 / 1:k": f"{row['n_ref_neg']:,} / {row['n_neg']:,}",
-                "π 1:1 / 1:k": f"{pi(row['n_ref_pos'], row['n_ref_neg'])} / {pi(row['n_pos'], row['n_neg'])}",
+                "Test prevalence 1:1 / 1:k": f"{pi(row['n_ref_pos'], row['n_ref_neg'])} / {pi(row['n_pos'], row['n_neg'])}",
                 "Shared pos": f"{row['n_shared_pos']:,}",
                 "Shared neg": f"{row['n_shared_neg']:,}",
             }

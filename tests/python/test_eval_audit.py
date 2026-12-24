@@ -159,7 +159,7 @@ def test_no_self_pairs_hetero_is_full_and_indicator_nan():
 
 # --- end-to-end: eval_one -> eval_multiqc blocks -> combine_eval -----------
 
-#: (validation RNG seed, π) pairs whose two points differ: (1, 0.2) gives
+#: (validation RNG seed, catalogue density) pairs whose two points differ: (1, 0.2) gives
 #: fpr0.01 ≈ 0.617 and universe_prior ≈ 0.457 (2 validation FPs, resolvable);
 #: (2, 0.5) gives ≈ 0.607 / 0.544.
 DISTINCT_POINTS = ((1, 0.2), (2, 0.5))
@@ -323,7 +323,7 @@ def test_report_blocks_end_to_end(tmp_path):
     combine_eval.cross_db_comparison(blocks, str(combined), ["random_1_1"])
     ci = json.loads((combined / "model_performance_heatmap_roc_ci_mqc.json").read_text())
     cell = ci["data"]["neural_network_aacomp"]["random_1_1"]
-    assert "· n=40 · π=0.500" in cell
+    assert "· n=40 · test prevalence=0.500" in cell
     assert "neural_network_sasa_residue [S]" in ci["data"]
     assert ci["data"][combine_eval.SELF_INDICATOR_ROW]["random_1_1"].startswith("n/a")
     heat = json.loads((combined / "model_performance_heatmap_roc_mqc.json").read_text())
@@ -353,7 +353,7 @@ def test_hetero_pr_ap_survives_into_combined(tmp_path):
     assert heat["data"]["m"]["ds"] == pytest.approx(0.54321)
     ci = json.loads((tmp_path / "model_performance_heatmap_hetero_pr_ci_mqc.json").read_text())
     # Lift against the hetero prevalence (0.5), not the full-set one.
-    assert ci["data"]["m"]["ds"] == "0.543 [0.5, 0.6] · n=80 · π=0.500 · lift=1.09×"
+    assert ci["data"]["m"]["ds"] == "0.543 [0.5, 0.6] · n=80 · test prevalence=0.500 · lift=1.09×"
 
 
 # --- S-20: pooled tabs ------------------------------------------------------
@@ -367,7 +367,7 @@ def _sidecar(name, variant, correct, n_scored):
 def test_pool_is_unweighted_macro_mean():
     sc = [_sidecar("a_1_1", "1_1", 9, 10), _sidecar("a_hrni_1_1", "1_1", 9, 10),
           _sidecar("b_1_1", "1_1", 0, 100)]
-    (pool,) = combine_eval._pool_by_variant(sc)
+    (pool,) = combine_eval._pool_by_ratio(sc)
     assert pool["models"]["m"]["s"]["accuracy"] == pytest.approx((0.9 + 0.9 + 0.0) / 3)
     assert pool["members"] == ["a_1_1", "a_hrni_1_1", "b_1_1"]
 
@@ -376,7 +376,7 @@ def test_pools_derived_from_variants_single_test_joins_none():
     sc = [_sidecar("a_1_1", "1_1", 1, 2), _sidecar("a_1_10", "1_10", 1, 2),
           _sidecar("b_1_1", "1_1", 1, 2), _sidecar("b_1_10", "1_10", 1, 2),
           _sidecar("external_test", "test", 1, 2), _sidecar("c_odd", "odd", 1, 2)]
-    pools = combine_eval._pool_by_variant(sc)
+    pools = combine_eval._pool_by_ratio(sc)
     assert [p["db_name"] for p in pools] == ["Combined_1_1", "Combined_1_10"]
     assert all("external_test" not in p["members"] for p in pools)
 
@@ -388,7 +388,7 @@ def test_pools_key_on_class_ratio_across_sampling_schemes():
           _sidecar("random_uniform_1_10", "uniform_1_10", 1, 2),
           _sidecar("ml_uniform_1_10", "uniform_1_10", 1, 2),
           _sidecar("external_test", "test", 1, 2)]
-    pools = combine_eval._pool_by_variant(sc)
+    pools = combine_eval._pool_by_ratio(sc)
     assert [p["db_name"] for p in pools] == ["Combined_1_1", "Combined_1_10"]
     assert pools[0]["members"] == ["ml_matched_1_1", "random_uniform_1_1"]
     assert combine_eval.pool_key("uniform_1_10") == "1_10"
@@ -526,9 +526,9 @@ def test_pi_out_of_range_fails_and_pi_one_is_undefined(tmp_path):
     _rewrite(params, lambda t: t["universe_prior"].update(pi=1.5))
     with pytest.raises(SystemExit, match=r"universe_prior.pi = 1.5 is not a number in \[0, 1\]"):
         eval_one._read_points(str(params))
-    # TPR 0, FPR > 0 at π = 1: the denominator is 0.
+    # TPR 0, FPR > 0 at a catalogue density of 1: the denominator is 0.
     test = eval_one._rates(_counts(0, 2, 3, 5))
-    assert eval_one._pi_precision(test, 1.0) == (None, "undefined: π = 1")
+    assert eval_one._pi_precision(test, 1.0) == (None, "undefined: catalogue density = 1")
 
 
 def test_status_strings():
@@ -628,7 +628,7 @@ def test_operating_point_tables_end_to_end(tmp_path):
 
 
 def test_seed_means_status_and_require_all():
-    status, pip, note = "Status (val FPR≤0.01)", "π-precision (prior scenario)", "π-precision note"
+    status, pip, note = "Status (val FPR≤0.01)", "Catalogue-density precision (prior scenario)", "Catalogue-density precision note"
     rows = {42: {"m": {status: "resolvable", pip: 0.3, note: ""}},
             43: {"m": {status: "indicative: < 100 validation negatives", pip: float("nan"),
                        note: "no test false positive: 0/5"}}}
@@ -638,7 +638,7 @@ def test_seed_means_status_and_require_all():
     both = {42: rows[42], 43: {"m": dict(rows[42]["m"], **{pip: 0.5})}}
     out = seed_means(rows[42], both, 2, status_cols=(status,), require_all={pip: note})["m"]
     assert out[pip] == pytest.approx(0.4) and out[note] == "" and out[status] == "resolved in 2/2 seeds"
-    # Three seeds, π-precision 0.2, 0.4, undefined: blank, and so is its SD.
+    # Three seeds, catalogue-density precision 0.2, 0.4, undefined: blank, and so is its SD.
     three = {1: {"m": {pip: 0.2, note: ""}}, 2: {"m": {pip: 0.4, note: ""}},
              3: {"m": {pip: float("nan"), note: "no test false positive: 0/5"}}}
     out = seed_means(three[1], three, 3, spread=(pip,), require_all={pip: note})["m"]

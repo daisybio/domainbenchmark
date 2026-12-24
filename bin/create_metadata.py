@@ -24,6 +24,7 @@ refits it per model on that model's rows. Slopes are per SD of this table.
 """
 
 import argparse
+import collections
 import json
 import os
 
@@ -73,6 +74,42 @@ def _numeric_columns(df, id_cols, name):
     return numeric
 
 
+def _check_domain_families(dom, inst):
+    """Each selected instance is filed under the family the split gives it.
+
+    The DDI level already validates its pfam columns; the domain level grouped
+    by the family `domain_metadata.csv` supplies, so a row filed under the
+    wrong family was averaged into that family's means with every column
+    populated.
+    """
+    instance_domain = dict(zip(inst["instance_1"], inst["domain_1"]))
+    instance_domain.update(zip(inst["instance_2"], inst["domain_2"]))
+    mismatched = [(i, p, instance_domain[i]) for i, p in zip(dom["instance_id"], dom["pfam_id"])
+                  if p != instance_domain[i]]
+    if mismatched:
+        raise SystemExit(f"[metadata] domain_metadata.csv: {len(mismatched)} row(s) whose pfam_id is not "
+                         f"the family the split gives that instance (instance_id, pfam_id, split pfam_id), "
+                         f"e.g. {mismatched[:5]}")
+
+
+def _check_one_row_per_pair(ddi):
+    """One row per unordered instance pair, over the whole file.
+
+    A pair listed twice, for example once in each orientation, is weighted
+    twice in the mean, while the coverage count, which is over unordered
+    pairs, still calls the DDI complete. The whole file is checked, not only
+    the rows of this split: a duplicate anywhere means the export is wrong,
+    and the same file is read again for every other split (ADR 0008).
+    """
+    pair_keys = [tuple(sorted(p)) for p in zip(ddi["instance_id_a"], ddi["instance_id_b"])]
+    counts = collections.Counter(pair_keys)
+    repeated = sorted(p for p, n in counts.items() if n > 1)
+    if repeated:
+        raise SystemExit(f"[metadata] ddi_metadata.csv: {len(repeated)} instance pair(s) appear in more "
+                         f"than one row, so their values would be weighted more than once, "
+                         f"e.g. {repeated[:5]}")
+
+
 def build_table(domain_md, ddi_md, instances):
     """One row per canonical DDI: domain_a, domain_b, label, sorted features."""
     if instances.empty:
@@ -88,6 +125,7 @@ def build_table(domain_md, ddi_md, instances):
     # min / max over the DDI's two domains (NaN if either is unknown).
     split_instances = set(inst["instance_1"]) | set(inst["instance_2"])
     dom = domain_md[domain_md["instance_id"].isin(split_instances)]
+    _check_domain_families(dom, inst)
     dom_cols = _numeric_columns(domain_md, DOMAIN_ID_COLS, "domain_metadata.csv")
     per_domain = dom.groupby("pfam_id")[dom_cols].mean()
     a = per_domain.reindex(table["domain_a"]).to_numpy(dtype=float)
@@ -98,6 +136,7 @@ def build_table(domain_md, ddi_md, instances):
 
     # DDI level: the metadata rows of this split's instance pairs, either orientation.
     if len(ddi_md):
+        _check_one_row_per_pair(ddi_md)
         ddi_cols = _numeric_columns(ddi_md, DDI_ID_COLS, "ddi_metadata.csv")
         clash = set(ddi_cols) & set(table.columns)
         if clash:

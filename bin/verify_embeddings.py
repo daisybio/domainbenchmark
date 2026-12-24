@@ -194,6 +194,17 @@ class InstanceLookup:
             else:
                 verdict = "ok"
                 width = int(dataset.size)
+                # A zero-width vector is finite and present, so every check
+                # below passes it and the pair counts as resolved; the loader
+                # would then train on no values at all. It is also the one
+                # width the comparison below cannot catch, because a file whose
+                # vectors are all empty is consistent with itself.
+                if width == 0:
+                    sys.exit(
+                        f"[verify] {self.h5_file.filename}: {pfam_id}/{instance_key} "
+                        "holds no values. An empty vector carries no features, so "
+                        "the export is broken rather than incomplete."
+                    )
                 if self.width is None:
                     self.width = (width, f"{pfam_id}/{instance_key}")
                 elif width != self.width[0]:

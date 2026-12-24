@@ -48,6 +48,7 @@ process PREFLIGHT {
         // The comment records the per-database inputs for tests/stub_structure_masked.sh.
         """
         # structure_masked=${structure_masked.join(',')} metadata=${metadata ? 'yes' : 'no'} structure=${spec.structure.keySet().join(',')}
+        # combos=${spec.combos.collect { it.join('+') }.join(',')} extracted=${spec.extracted.keySet().join(',')}
         touch preflight.txt
         """
 }

@@ -388,8 +388,8 @@ def encode_matrix(M, symmetric, positions=None):
     (6) + upper-triangle grids (16) = 22. Otherwise rectangular: core adds the
     column-sum mean/std/min/max/median (11) + full grids (24) = 35, and
     encode_matrix(M.T) is a permutation of encode_matrix(M). Grids: mean pool at
-    k=2,4, max pool at k=2. No size term, so the vector does not encode chain
-    length. positions (residue numbers, symmetric only) adds the mean per
+    k=2,4, max pool at k=2. No explicit size term, but the row and column sums
+    grow with the other chain's length, so size is not removed, only unnamed. positions (residue numbers, symmetric only) adds the mean per
     |resseq_i - resseq_j| band in SEP_EDGES (+7 = 29); a band no residue pair
     reaches is 0 by construction of the encoding.
     """

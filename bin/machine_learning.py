@@ -2,7 +2,7 @@
 """Shared infrastructure for DDI ML models.
 
 Provides data loading, caching, evaluation utilities, and the DDIModelTrainer
-base class that neural_network.py and random_forest.py extend.
+base class that neural_network.py, random_forest.py and svm.py extend.
 """
 
 import argparse
@@ -279,9 +279,9 @@ def variant_of(test_split: str) -> str:
 
 
 def _aggregate_to_ddi_level(ddi_pairs, y_true, y_score):
-    """Collapse per-protein-pair predictions to one row per DDI pair.
+    """Collapse per-instance-pair predictions to one row per DDI pair.
 
-    Aggregation: mean predicted probability over all protein instantiations of
+    Aggregation: mean predicted probability over all domain-instance pairs of
     each domain pair; the true label is constant per pair, so 'first' is exact.
 
     **The pair is canonicalised first**, so `domain_a` is always the smaller
@@ -483,6 +483,17 @@ def threshold_at_prior(y_true, y_score, pi: float) -> dict:
     }
 
 
+def selection_population(validation_balanced: bool) -> str:
+    """What `selection.population` of model_parameters.json describes.
+
+    The validation block is downsampled per DDI when the balance method is, so
+    "every validation DDI" would be wrong for exactly those runs.
+    """
+    scope = ("a per-DDI 1:1 downsample of the validation DDIs this combo resolves"
+             if validation_balanced else "every validation DDI this combo resolves")
+    return f"{scope}; same- and different-family pooled"
+
+
 def read_thresholds(model_parameters: dict, source) -> dict:
     """The two operating-point thresholds of a trained model, or a clear error."""
     block = model_parameters.get("thresholds")
@@ -583,7 +594,6 @@ def load_embedding_data(
     dataset: str = "train",
     balance_classes=False,
     return_ddi_pairs=False,
-    return_protein_pairs=False,
     seed: int = 42,
 ):
     cache_key = (
@@ -592,12 +602,11 @@ def load_embedding_data(
         str(ddi_path),
         dataset,
         bool(balance_classes),
-        bool(return_protein_pairs),
         int(seed),
     )
     started = time.monotonic()
     if cache_key in _load_cache:
-        x, y, ddi_pairs, protein_pairs = _load_cache[cache_key]
+        x, y, ddi_pairs = _load_cache[cache_key]
         source = "cache"
     else:
         while len(_load_cache) >= _LOAD_CACHE_MAX:
@@ -605,28 +614,21 @@ def load_embedding_data(
         prepared = Path(features_path) / "matrices"
         if prepared.is_dir():
             matrix_manifest(prepared, features)
-            if return_protein_pairs:
-                raise ValueError("Prepared model matrices contain DDI identifiers only")
             directory = matrix_directory(prepared, dataset, balance_classes, seed)
             x, y, ddi_pairs = (np.load(directory / name, allow_pickle=False)
                                for name in ("X.npy", "y.npy", "ddi_pairs.npy"))
             if x.ndim != 2 or x.dtype != np.float32 or y.shape != (len(x),) or ddi_pairs.shape != (len(x), 2):
                 raise ValueError(f"Inconsistent model matrix or row metadata in {directory}")
-            protein_pairs = None
             source = "prepared"
         else:
-            x, y, ddi_pairs, protein_pairs = _assemble_embedding_data(
-                features_path, features, ddi_path, dataset, balance_classes, return_protein_pairs, seed
+            x, y, ddi_pairs = _assemble_embedding_data(
+                features_path, features, ddi_path, dataset, balance_classes, seed
             )
             source = "hdf5"
-        _load_cache[cache_key] = x, y, ddi_pairs, protein_pairs
+        _load_cache[cache_key] = x, y, ddi_pairs
     print(f"[timing] input split={dataset} source={source} seconds={time.monotonic() - started:.3f}", flush=True)
-    if return_ddi_pairs and return_protein_pairs:
-        return x, y, ddi_pairs, protein_pairs
     if return_ddi_pairs:
         return x, y, ddi_pairs
-    if return_protein_pairs:
-        return x, y, protein_pairs
     return x, y
 
 
@@ -641,7 +643,7 @@ def matrix_manifest(root, features):
     return manifest
 
 
-def _assemble_embedding_data(features_path, features, ddi_path, dataset, balance_classes, return_protein_pairs, seed):
+def _assemble_embedding_data(features_path, features, ddi_path, dataset, balance_classes, seed):
     ddi_csv_path = ddi_path / f"{dataset}.csv"
     feature_paths = [
         resolve_feature_file(features_path, feature, dataset) for feature in features
@@ -694,7 +696,6 @@ def _assemble_embedding_data(features_path, features, ddi_path, dataset, balance
     instance_pairs = load_instance_pairs(ddi_path, dataset)
 
     result_ddi_pairs = []
-    result_protein_pairs = []
 
     # Load embeddings and instantiate the domain pairs.
     #
@@ -966,11 +967,9 @@ def _assemble_embedding_data(features_path, features, ddi_path, dataset, balance
 
                 y[at] = interaction
                 result_ddi_pairs.append(ddi_pair)
-                if return_protein_pairs:
-                    result_protein_pairs.append([instance_a, instance_b])
                 at += 1
 
-    return x, y, result_ddi_pairs, result_protein_pairs
+    return x, y, result_ddi_pairs
 
 
 # How far a canonical DDI got through resolution; the max over its two
@@ -1080,7 +1079,9 @@ class DDIModelTrainer(ABC):
         )
 
     def _search(self, hyperparameters, n_iter, load_train, x_opt, y_opt, opt_scorer, config, num_features):
-        """Pick hyperparameters. Returns `(best_params, best_score)`.
+        """Pick hyperparameters. Returns whatever the caller unpacks: the
+        default implementation and every trainer today return
+        `(best_params, best_score)`.
 
         `opt_scorer` is a `DDIAveragePrecision` over the validation block: the
         score every candidate -- and, in `train`, every balance method -- is
@@ -1130,7 +1131,9 @@ class DDIModelTrainer(ABC):
 
     @abstractmethod
     def _refit(self, best_params, best_balance, args, config, num_features, load_opt):
-        """Refit on full training data with best params. Returns the classifier.
+        """Return the final model: a refit on all of train with the best
+        parameters, or the search's fitted winner when `_kept_winner` has one
+        (RF and SVM, whose refit would repeat that fit).
 
         `load_opt` is a zero-argument callable returning the validation split
         as `(x_opt, y_opt, ddi_pairs)`, for a model that monitors it while
@@ -1447,7 +1450,7 @@ class DDIModelTrainer(ABC):
             "split": args.val_split,
             "validation_balanced": bool(balance_opt_set),
             "aggregation": "mean over instance rows and both orientations",
-            "population": "every validation DDI this combo resolves; same- and different-family pooled",
+            "population": selection_population(bool(balance_opt_set)),
             "n_pos": int((val_true == 1).sum()),
             "n_neg": int((val_true == 0).sum()),
             "n_same_family": int((opt_agg["domain_a"] == opt_agg["domain_b"]).sum()),

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Mean number of partner contacts per interface residue.
+"""Inter-chain contact pairs per interface residue.
 
 Interface residues (su.interface_residues: SASA drop > 1 A^2) at CB (CA for
 GLY); inter-chain interface pairs with CB-CB <= threshold_distance (A),
-divided by the number of interface residues on both chains. Symmetric,
-1 value; no interface gives 0.
+divided by the number of interface residues on both chains. Each contact is
+counted once for the pair, not once per partner, so the value is half the mean
+cross-chain degree of an interface residue. Symmetric, 1 value; no interface
+gives 0.
 """
 import numpy as np
 from scipy.spatial.distance import cdist

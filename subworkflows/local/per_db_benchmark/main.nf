@@ -194,26 +194,6 @@ workflow PER_DB_BENCHMARK {
         def structure_features   = all_structure.findAll { !skip_features.contains(it) }
         def ml_features          = all_features.findAll { !skip_features.contains(it) } + structure_features
 
-        // Split the feature list by where the h5 comes from.
-        //
-        // A *published* feature is not extracted from the split databases at
-        // all: domainsplit embeds the cut domain sequence once per run and
-        // publishes one mean-pooled vector per domain instance, keyed
-        // `h5[pfam_id][instance_id]`. That file is per-RUN, not per-split -- it
-        // holds every domain the run saw and each split database is a subset of
-        // that -- so one file serves train, validation and every test split of
-        // the databases that run produced. Fanning it out over (db x split)
-        // would schedule jobs to duplicate multi-gigabyte files that are
-        // byte-identical, which is what STAGE_FEATURE_DIR used to do and was
-        // deleted for.
-        def all_published        = csvToList(params.published_features)
-        def published_features   = ml_features.findAll { all_published.contains(it) }
-        def extracted_features   = ml_features.findAll { !all_published.contains(it) }
-        def embeddings_dir       = published_features ? embeddingsDir(published_features) : null
-        def published_files      = published_features.collect {
-            publishedEmbeddingFile(embeddings_dir, it)
-        }
-
         // One run per feature (singleton) plus two concatenations, each built
         // when it holds >= 2 features. `identity` is a reference (what family
         // identity alone explains), so it gets its singleton run but joins neither.
@@ -240,6 +220,34 @@ workflow PER_DB_BENCHMARK {
             def unknown = requested - feature_combos*.id
             if (unknown || !requested) error("Invalid --ml_combos ${params.ml_combos}. Available: ${feature_combos*.id}")
             feature_combos = feature_combos.findAll { it.id in requested }
+            // --ml_combos narrows the whole run, not only training: a feature no
+            // selected combo holds is not extracted, not verified and not named
+            // to PREFLIGHT. The combos are built from the full feature list
+            // above, so `all` still means every feature; what the selection
+            // drops is the work for the features nothing selected reads.
+            def selected = feature_combos*.features.flatten() as Set
+            ml_features = ml_features.findAll { selected.contains(it) }
+            structure_features = structure_features.findAll { selected.contains(it) }
+        }
+
+        // Split the feature list by where the h5 comes from.
+        //
+        // A *published* feature is not extracted from the split databases at
+        // all: domainsplit embeds the cut domain sequence once per run and
+        // publishes one mean-pooled vector per domain instance, keyed
+        // `h5[pfam_id][instance_id]`. That file is per-RUN, not per-split -- it
+        // holds every domain the run saw and each split database is a subset of
+        // that -- so one file serves train, validation and every test split of
+        // the databases that run produced. Fanning it out over (db x split)
+        // would schedule jobs to duplicate multi-gigabyte files that are
+        // byte-identical, which is what STAGE_FEATURE_DIR used to do and was
+        // deleted for.
+        def all_published        = csvToList(params.published_features)
+        def published_features   = ml_features.findAll { all_published.contains(it) }
+        def extracted_features   = ml_features.findAll { !all_published.contains(it) }
+        def embeddings_dir       = published_features ? embeddingsDir(published_features) : null
+        def published_files      = published_features.collect {
+            publishedEmbeddingFile(embeddings_dir, it)
         }
 
         // Splits domainsplit's coverage guard left without any structure

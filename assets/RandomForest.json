@@ -1,8 +1,4 @@
 {
-    "model_name": "RandomForest",
-    "optimization": true,
-    "data": [],
-    "jobs": 5,
     "search_parameters": {
         "models_to_evaluate": 20,
         "balance_positive_and_negative_interactions_opt_set": false

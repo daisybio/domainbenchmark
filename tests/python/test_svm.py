@@ -128,7 +128,7 @@ def test_model_parameters(runs):
     assert 0.0 < prior["pi"] < 1.0 and prior["universe_includes_self_pairs"] is False
     with (runs[0] / "model" / "SVM.pkl").open("rb") as f:
         model = pickle.load(f)
-    assert type(model.steps[0][1]).__name__ == "StandardScaler"
+    assert type(model.estimator.steps[0][1]).__name__ == "StandardScaler"
 
 
 def test_same_seed_byte_identical(runs):
@@ -201,9 +201,8 @@ def test_saved_model_is_the_calibrated_search_winner(runs):
     params = json.loads((runs[0] / "model" / "model_parameters.json").read_text())
     with (runs[0] / "model" / "SVM.pkl").open("rb") as f:
         model = pickle.load(f)
-    calibrated = model.steps[1][1]
-    assert type(calibrated).__name__ == "CalibratedClassifierCV"
-    svc = calibrated.estimator.get_params()
+    assert type(model).__name__ == "CalibratedClassifierCV"
+    svc = model.estimator.steps[-1][1].get_params()
     for key, value in params["model_parameters"].items():
         assert svc[key] == value
 
@@ -219,6 +218,31 @@ def test_keep_if_best_matches_train_selection():
     with pytest.raises(RuntimeError):
         t._kept_winner(c)
     assert t._kept_winner(b) == "model-b"
+
+
+def test_calibration_scaler_fits_on_each_fold_training_rows(monkeypatch):
+    """Each Platt fold standardises with its own training rows, then the refit with all rows."""
+    import argparse
+    from sklearn.preprocessing import StandardScaler
+    from svm import SVMTrainer
+    seen = []
+    fit = StandardScaler.fit
+
+    def spy(self, X, *args, **kwargs):
+        seen.append(np.asarray(X).copy())
+        return fit(self, X, *args, **kwargs)
+
+    monkeypatch.setattr(StandardScaler, "fit", spy)
+    groups = np.repeat(np.arange(40), 2)
+    y = groups % 2
+    x = np.random.default_rng(0).normal(size=(80, 3)).astype(np.float32)
+    trainer = SVMTrainer()
+    trainer._pre_train_hook(argparse.Namespace(allow_cpu=True))
+    trainer._fit({"kernel": "linear", "C": 1}, x, y, groups)
+    expected = [x[train] for train, _ in calibration_folds(y, groups)] + [x]
+    assert len(seen) == len(expected)
+    for got, want in zip(seen, expected):
+        np.testing.assert_array_equal(got, want)
 
 
 def test_calibration_folds_never_split_a_ddi():

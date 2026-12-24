@@ -669,7 +669,7 @@ def _pi_precision(test: dict, pi: float) -> tuple:
     num = test["tpr"] * pi
     den = num + test["fpr"] * (1 - pi)
     if not den:
-        return None, f"undefined: π = {pi:g}"
+        return None, f"undefined: catalogue density = {pi:g}"
     return num / den, None
 
 
@@ -715,7 +715,7 @@ def _operating_points(df: pd.DataFrame, points: dict, model_name: str) -> tuple:
         else:
             row.update({
                 f"Status ({tag})": op["status"],
-                "π catalogue density": p["pi"],
+                "Catalogue density": p["pi"],
                 f"Val FPR ({tag})": num(p["val_fpr"]),
                 f"Val TPR ({tag})": num(p["val_tpr"]),
                 f"Test FPR ({tag})": num(test["fpr"]),
@@ -723,8 +723,8 @@ def _operating_points(df: pd.DataFrame, points: dict, model_name: str) -> tuple:
                 f"Test precision ({tag})": num(test["precision"]),
                 "TP (prior)": s["TP"], "FP (prior)": s["FP"],
                 "TN (prior)": s["TN"], "FN (prior)": s["FN"],
-                f"π-precision ({tag})": num(op["pi_precision"]),
-                "π-precision note": op["pi_precision_note"] or "",
+                f"Catalogue-density precision ({tag})": num(op["pi_precision"]),
+                "Catalogue-density precision note": op["pi_precision_note"] or "",
             })
     return ops, row
 

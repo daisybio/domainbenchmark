@@ -213,13 +213,13 @@ def test_combined_ci_cell_carries_seed_sd(tmp_path):
     block = {"id": "combined_metrics_table_ds", "data": {"m": dict(row)}}
     combine_eval.model_performance_heatmap({block["id"]: block}, str(tmp_path))
     ci = json.loads((tmp_path / "model_performance_heatmap_roc_ci_mqc.json").read_text())
-    assert ci["data"]["m"]["ds"] == "0.700 [0.6, 0.8] · n=100 · π=0.500"
+    assert ci["data"]["m"]["ds"] == "0.700 [0.6, 0.8] · n=100 · test prevalence=0.500"
     assert "description" not in ci
 
     block["data"]["m"].update({"Seeds": "2/2", "ROC AUC SD": 0.0123, "PR AP SD": 0.02})
     combine_eval.model_performance_heatmap({block["id"]: block}, str(tmp_path))
     ci = json.loads((tmp_path / "model_performance_heatmap_roc_ci_mqc.json").read_text())
-    assert ci["data"]["m"]["ds"] == "0.700 [0.6, 0.8] · n=100 · π=0.500 ± 0.012 over 2 seeds"
+    assert ci["data"]["m"]["ds"] == "0.700 [0.6, 0.8] · n=100 · test prevalence=0.500 ± 0.012 over 2 seeds"
     assert "means over 2 training seeds" in ci["description"]
     heat = json.loads((tmp_path / "model_performance_heatmap_roc_mqc.json").read_text())
     assert "not added" in heat["description"]
@@ -233,14 +233,14 @@ def test_combined_hetero_ci_cell_carries_seed_sd(tmp_path):
     block = {"id": "combined_metrics_table_ds", "data": {"m": dict(row)}}
     combine_eval.model_performance_heatmap({block["id"]: block}, str(tmp_path))
     roc = json.loads((tmp_path / "model_performance_heatmap_hetero_roc_ci_mqc.json").read_text())
-    assert roc["data"]["m"]["ds"] == "0.650 [0.55, 0.75] · n=90 · π=0.500"
+    assert roc["data"]["m"]["ds"] == "0.650 [0.55, 0.75] · n=90 · test prevalence=0.500"
 
     block["data"]["m"].update({"Seeds": "2/2", "ROC AUC SD": 0.01, "PR AP SD": 0.02,
                                "Hetero ROC AUC SD": 0.0234, "Hetero PR AP SD": 0.0345})
     combine_eval.model_performance_heatmap({block["id"]: block}, str(tmp_path))
     roc = json.loads((tmp_path / "model_performance_heatmap_hetero_roc_ci_mqc.json").read_text())
     pr = json.loads((tmp_path / "model_performance_heatmap_hetero_pr_ci_mqc.json").read_text())
-    assert roc["data"]["m"]["ds"] == "0.650 [0.55, 0.75] · n=90 · π=0.500 ± 0.023 over 2 seeds"
+    assert roc["data"]["m"]["ds"] == "0.650 [0.55, 0.75] · n=90 · test prevalence=0.500 ± 0.023 over 2 seeds"
     assert pr["data"]["m"]["ds"].endswith(" · lift=1.10× ± 0.035 over 2 seeds")
     assert "means over 2 training seeds" in roc["description"]
 

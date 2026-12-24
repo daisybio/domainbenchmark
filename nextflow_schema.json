@@ -113,14 +113,14 @@
                 },
                 "ml_combos": {
                     "type": "string",
-                    "pattern": "^\\w+(,\\w+)*$",
+                    "pattern": "^\\w+(\\.\\w+)*(,\\w+(\\.\\w+)*)*$",
                     "description": "Run only these generated ML combination IDs, for example esm3_embeddings,all. By default run every combination."
                 },
                 "machine_learning_models": {
                     "type": "string",
                     "default": "neural_network,random_forest,svm",
                     "pattern": "^(|none|\\s*\\w+\\s*(,\\s*\\w+\\s*)*)$",
-                    "description": "Comma-separated list of machine-learning models to run (subset of: neural_network, random_forest). Pass 'none' to disable all ML models.",
+                    "description": "Comma-separated list of machine-learning models to run (subset of: neural_network, random_forest, svm). 'none' disables every ML model, which leaves nothing to benchmark and stops the run.",
                     "fa_icon": "fas fa-brain"
                 },
                 "machine_learning_features": {
@@ -136,19 +136,19 @@
                     "default": "",
                     "pattern": "^(|\\s*[\\w.]+\\s*(,\\s*[\\w.]+\\s*)*)$",
                     "description": "Comma-separated structure features, computed on the AF3 complex of each instance pair. Off by default; pass 'none' to disable them from the command line.",
-                    "help_text": "Each name is an encoder in bin/features/ or a parameterised variant from assets/feature_variants.json. They join every feature combo, `_all` included; a combo containing one scores only DDIs with at least one structure-covered instance pair. Caveat: positives come from PDB co-crystals that are in AF3's training data, so interface features partly measure AF3 recall. Off by default because current domainsplit runs model complexes for most positives but almost no negatives, so structure coverage itself predicts the label (check the per-class coverage that PREFLIGHT prints before enabling).",
+                    "help_text": "Each name is an encoder in bin/features/ or a parameterised variant from assets/feature_variants.json. They get their own singleton combo and join `_all`, but never `_all_seq`, which is the sequence-only concatenation; a combo containing one scores only DDIs with at least one structure-covered instance pair. Caveat: positives come from PDB co-crystals that are in AF3's training data, so interface features partly measure AF3 recall. Off by default because current domainsplit runs model complexes for most positives but almost no negatives, so structure coverage itself predicts the label (check the per-class coverage that PREFLIGHT prints before enabling).",
                     "fa_icon": "fas fa-cubes"
                 },
                 "large_features": {
                     "type": "string",
                     "default": "identity,esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings",
-                    "pattern": "^(\\s*\\w+\\s*)(,\\s*\\w+\\s*)*$",
-                    "description": "Comma-separated list of features whose embedding dim makes feature-extraction / NN / RF tasks need the heavy memory-time envelope (160 GB, 36 h) instead of the default one (40 GB, 12 h). Applied by the withName rules in conf/modules.config.",
+                    "pattern": "^(\\s*\\w+(\\.\\w+)*\\s*)(,\\s*\\w+(\\.\\w+)*\\s*)*$",
+                    "description": "Comma-separated list of features whose embedding dim makes the FEATURE_EXTRACTION_ONE, NEURAL_NETWORK, RANDOM_FOREST, SVM and PREPARE_MATRICES tasks need the heavy memory-time envelope (160 GB, 36 h) instead of the default one (40 GB, 12 h). Applied by the withName rules in conf/modules.config.",
                     "fa_icon": "fas fa-weight-hanging"
                 },
                 "published_features": {
                     "type": "string",
-                    "default": "identity,esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings",
+                    "default": "esm3_embeddings,esmc_embeddings,prott5_embeddings,esm3_structure_embeddings",
                     "pattern": "^(|none|\\s*\\w+\\s*(,\\s*\\w+\\s*)*)$",
                     "description": "Comma-separated list of features read from --embeddings instead of being extracted from the split databases.",
                     "help_text": "domainsplit embeds the cut domain sequence once per run and publishes one mean-pooled vector per domain instance, so these features skip FEATURE_EXTRACTION entirely and one file serves every split of the run. Entries only take effect if they also appear in --machine_learning_features. Requires --embeddings.",
@@ -190,7 +190,7 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Let GPU-only ML models fall back to a CPU implementation instead of failing.",
-                    "help_text": "RANDOM_FOREST trains with cuML and normally exits with retry code 140 when its CUDA smoke test fails, so Nextflow reschedules the task onto a healthy GPU node. Set this on GPU-less machines (CI, laptops) to train with scikit-learn on the CPU instead. Leave it off for real runs: a CPU fit of the full grid is orders of magnitude slower, and the fallback would mask a broken GPU node.",
+                    "help_text": "NN, RF and SVM all train on the GPU (RF and SVM with cuML, the NN with PyTorch) and normally exit with retry code 140 when their CUDA smoke test fails, so Nextflow reschedules the task onto a healthy GPU node. Set this on GPU-less machines (CI, laptops) to train on the CPU instead: RF and SVM then use scikit-learn, the NN stays on PyTorch and selects the CPU device. Leave it off for real runs: a CPU fit of the full grid is orders of magnitude slower, and the fallback would mask a broken GPU node.",
                     "fa_icon": "fas fa-microchip"
                 }
             }
